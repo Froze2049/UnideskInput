@@ -1,0 +1,11 @@
+If:
+  PathMatch: .*\.h$
+CompileFlags:
+  Add:
+    - -xc++-header
+---
+If:
+  PathMatch: .*(UnityView\+Swizzling|platform_utils)\.h$
+CompileFlags:
+  Add:
+    - -xobjective-c++-header
