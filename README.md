@@ -15,6 +15,7 @@ running through PlayCover on macOS.
 2. Download the dylib from the releases.
 3. Right-click the game in PlayCover, open the "Misc" settings, find
    "Custom Plugin", and click "Add…" to select the downloaded dylib.
+4. Open the "Keymapping" settings and disable keymapping to avoid conflicts.
 
 Press `Command` + `,` to open the plugin settings.
 
