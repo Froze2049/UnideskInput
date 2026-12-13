@@ -90,6 +90,7 @@ void AzurPromiliaGame::WaitAssembliesAndSetup() {
     SetupDynamicAtlasPadding();
     SetupCameraMovement();
     SetupMouseDragAndScroll();
+    SetupSoulEssencePrefabPlatform();
     DisableStandbyDetector();
     RegisterUIEvents();
     LogInfo("azur_promilia: pc mode setup complete");
@@ -212,6 +213,25 @@ void AzurPromiliaGame::PatchGetFingerCount() {
       }
       p++;
     }
+  }
+}
+
+void AzurPromiliaGame::SetupSoulEssencePrefabPlatform() {
+  void* func = il2cpp_->GetMethodPointer_SoulEssenceMovieHelper_SetSoulEssencePrefabPlatformStyle();
+  if (func == nullptr) {
+    return;
+  }
+
+  uint32_t* p = reinterpret_cast<uint32_t*>(func);
+  for (int i = 0; i < 10; i++) {
+    // Change MOV X21, X1 to MOV X21, #1
+    // X1 is bMobile, it should always be 'true'.
+    if (*p == 0xAA0103F5) {
+      uint8_t instruction[] = {0x35, 0x00, 0x80, 0xD2};
+      MemoryUtils::WriteMemory(p, instruction, sizeof(instruction));
+      break;
+    }
+    p++;
   }
 }
 

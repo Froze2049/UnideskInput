@@ -29,6 +29,7 @@ class AzurPromiliaGame : public Game {
   void SetupMouseDragAndScroll();
   void PatchGetAllFingersNoAlloc();
   void PatchGetFingerCount();
+  void SetupSoulEssencePrefabPlatform();
   void DisableStandbyDetector();
   void RegisterUIEvents();
 
