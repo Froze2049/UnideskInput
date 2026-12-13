@@ -3,7 +3,6 @@
 #include <cstring>
 #include <string>
 
-#include "games/azur_promilia/azur_promilia_page_main_city.h"
 #include "input/input_manager.h"
 #include "utils/aarch64.h"
 #include "utils/assemble_utils.h"
@@ -24,7 +23,7 @@ AzurPromiliaGame::AzurPromiliaGame() {
   SetIl2CppRuntime(
       std::make_unique<AzurPromiliaIl2CppRuntime>(GetUnityLibraryPath()));
   il2cpp_ = GetIl2CppRuntime<AzurPromiliaIl2CppRuntime>();
-  page_main_city_ = std::make_unique<AzurPromiliaPageMainCity>(il2cpp_);
+  page_manager_ = std::make_unique<AzurPromiliaPageManager>(il2cpp_);
   instance_ = this;
 }
 
@@ -247,6 +246,7 @@ void AzurPromiliaGame::DisableStandbyDetector() {
 void AzurPromiliaGame::RegisterUIEvents() {
   TaskUtils::RunDelayed(1.0f, [this]() {
     il2cpp_->UIManager_RegisterEvent(EUIStatus::ReqOpen, reinterpret_cast<void*>(&AzurPromiliaGame::OnPageReqOpen));
+    il2cpp_->UIManager_RegisterEvent(EUIStatus::PreOpen, reinterpret_cast<void*>(&AzurPromiliaGame::OnPagePreOpen));
     il2cpp_->UIManager_RegisterEvent(EUIStatus::Opened, reinterpret_cast<void*>(&AzurPromiliaGame::OnPageOpened));
     il2cpp_->UIManager_RegisterEvent(EUIStatus::Closed, reinterpret_cast<void*>(&AzurPromiliaGame::OnPageClosed));
   });
@@ -317,6 +317,16 @@ void AzurPromiliaGame::OnPageReqOpen(int id, void* varlist) {
   }
 }
 
+void AzurPromiliaGame::OnPagePreOpen(int id, void* varlist) {
+  if (instance_ == nullptr) {
+    return;
+  }
+
+  void* raw_page_name = instance_->il2cpp_->VarList_GetString(varlist, 0);
+  const std::string page_name = PageNameToString(instance_->il2cpp_, raw_page_name);
+  instance_->page_manager_->OnPagePreOpen(page_name, raw_page_name);
+}
+
 void AzurPromiliaGame::OnPageOpened(int id, void* varlist) {
   if (instance_ == nullptr) {
     return;
@@ -330,10 +340,6 @@ void AzurPromiliaGame::OnPageOpened(int id, void* varlist) {
     instance_->il2cpp_->AppConfigManager_SetUIPlatformOverride(EAppPlatform::Standalone);
   }
 
-  if (page_name == "pageMainCity") {
-    instance_->page_main_city_->OnPageOpened(
-        instance_->il2cpp_->UIManager_GetPage(raw_page_name));
-  }
 }
 
 void AzurPromiliaGame::OnPageClosed(int id, void* varlist) {
@@ -349,9 +355,7 @@ void AzurPromiliaGame::OnPageClosed(int id, void* varlist) {
     instance_->il2cpp_->AppConfigManager_SetUIPlatformOverride(EAppPlatform::Standalone);
   }
 
-  if (page_name == "pageMainCity") {
-    instance_->page_main_city_->OnPageClosed();
-  }
+  instance_->page_manager_->OnPageClosed(page_name);
 }
 
 }  // namespace unideskinput

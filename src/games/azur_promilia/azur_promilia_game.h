@@ -2,7 +2,7 @@
 
 #include <memory>
 
-#include "games/azur_promilia/azur_promilia_page_main_city.h"
+#include "games/azur_promilia/azur_promilia_page_manager.h"
 #include "games/game.h"
 #include "il2cpp/azur_promilia_runtime.h"
 
@@ -20,6 +20,7 @@ class AzurPromiliaGame : public Game {
 
  private:
   static void OnPageReqOpen(int id, void* varlist);
+  static void OnPagePreOpen(int id, void* varlist);
   static void OnPageOpened(int id, void* varlist);
   static void OnPageClosed(int id, void* varlist);
   void RefreshAOTBehaviorOnPlatform();
@@ -35,7 +36,7 @@ class AzurPromiliaGame : public Game {
 
   static AzurPromiliaGame* instance_;
   AzurPromiliaIl2CppRuntime* il2cpp_;
-  std::unique_ptr<AzurPromiliaPageMainCity> page_main_city_;
+  std::unique_ptr<AzurPromiliaPageManager> page_manager_;
 };
 
 }  // namespace unideskinput
