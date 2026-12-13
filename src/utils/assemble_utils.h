@@ -1,8 +1,22 @@
 #pragma once
 
-#include <cstdint>
-
 namespace unideskinput {
+
+// Generates an executable stub that AssembleUtils::Hook fills with the
+// overwritten prologue of the original function and a branch back to the rest
+// of it. Calling the stub therefore runs the original function.
+#define UDI_GENERATE_STUB(name)                        \
+  __attribute__((noinline, used)) static void name() { \
+    __asm__ volatile(                                  \
+        "nop\n\t"                                      \
+        "nop\n\t"                                      \
+        "nop\n\t"                                      \
+        "nop\n\t"                                      \
+        "nop\n\t"                                      \
+        "nop\n\t"                                      \
+        "nop\n\t"                                      \
+        "nop\n\t");                                    \
+  }
 
 class AssembleUtils {
  public:
@@ -15,6 +29,7 @@ class AssembleUtils {
   static bool IsBL(void* func, void* target);
   static void* SkipIndirectCalls(void* func);
   static void Redirect(void* func, void* hook_func);
+  static void Hook(void* func, void* hook_func, void* original_func_stub);
 };
 
 }  // namespace unideskinput

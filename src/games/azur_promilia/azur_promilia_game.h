@@ -19,10 +19,15 @@ class AzurPromiliaGame : public Game {
   void InitializePCMode() override;
 
  private:
-  static void OnPageReqOpen(int id, void* varlist);
-  static void OnPagePreOpen(int id, void* varlist);
-  static void OnPageOpened(int id, void* varlist);
-  static void OnPageClosed(int id, void* varlist);
+  static void OnPagePreOpen(int status, void* varlist);
+  static void OnPageClosed(int status, void* varlist);
+  static void* GOLoader_Spawn(void* go_loader, void* asset_path, void* parent,
+      bool default_active, int operation_module, int priority,
+      bool instantiate_async, bool set_origin_anchored_position);
+  static uint32_t GOLoader_SpawnAsync(void* go_loader, void* asset_path,
+      void* callback, void* parent, bool default_active, int operation_module,
+      int priority, bool instantiate_async, bool set_origin_anchored_position,
+      bool load_prefab_sync, bool is_ui);
   void RefreshAOTBehaviorOnPlatform();
   void WaitAssembliesAndSetup();
   void SetupDynamicAtlasPadding();
@@ -31,8 +36,11 @@ class AzurPromiliaGame : public Game {
   void PatchGetAllFingersNoAlloc();
   void PatchGetFingerCount();
   void SetupSoulEssencePrefabPlatform();
+  void SetupGachaShowAssets();
   void DisableStandbyDetector();
   void RegisterUIEvents();
+  void SetupUISceneAssets();
+  void* ToMobileAssetPath(void* asset_path);
 
   static AzurPromiliaGame* instance_;
   AzurPromiliaIl2CppRuntime* il2cpp_;

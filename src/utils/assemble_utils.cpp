@@ -1,8 +1,6 @@
 #include "utils/assemble_utils.h"
 
-#include "games/game.h"
 #include "utils/aarch64.h"
-#include "utils/log.h"
 #include "utils/memory_utils.h"
 
 namespace unideskinput {
@@ -121,6 +119,29 @@ bool AssembleUtils::IsBL(void* addr, void* target) {
   return p2 == target;
 }
 
+namespace {
+
+// Redirect overwrites the first three instructions of the function, so the stub
+// replays them and branches back to the fourth instruction of the function.
+void WriteOriginalStub(void* func, void* stub) {
+  constexpr intptr_t kPatchSize = 3 * static_cast<intptr_t>(sizeof(uint32_t));
+  const intptr_t func_address = reinterpret_cast<intptr_t>(func);
+  const intptr_t stub_address = reinterpret_cast<intptr_t>(stub);
+  const uint32_t* original = reinterpret_cast<const uint32_t*>(func);
+
+  std::vector<uint32_t> instructions{original[0], original[1], original[2]};
+  const std::vector<uint32_t> jump_back = BuildAdrpAdd(
+      8, stub_address + kPatchSize, func_address + kPatchSize);
+  instructions.insert(instructions.end(), jump_back.begin(), jump_back.end());
+  instructions.push_back(BuildBr(8));
+
+  MemoryUtils::WriteMemory(stub,
+      reinterpret_cast<uint8_t*>(instructions.data()),
+      instructions.size() * sizeof(uint32_t));
+}
+
+}  // namespace
+
 void AssembleUtils::Redirect(void* func, void* hook_func) {
   func = SkipIndirectCalls(func);
   intptr_t addr = reinterpret_cast<intptr_t>(func);
@@ -133,6 +154,12 @@ void AssembleUtils::Redirect(void* func, void* hook_func) {
   MemoryUtils::WriteMemory(func,
       reinterpret_cast<uint8_t*>(instructions.data()),
       instructions.size() * sizeof(uint32_t));
+}
+
+void AssembleUtils::Hook(void* func, void* hook_func, void* original_func_stub) {
+  func = SkipIndirectCalls(func);
+  WriteOriginalStub(func, original_func_stub);
+  Redirect(func, hook_func);
 }
 
 }  // namespace unideskinput

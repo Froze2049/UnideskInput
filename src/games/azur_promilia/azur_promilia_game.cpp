@@ -1,16 +1,18 @@
 #include "games/azur_promilia/azur_promilia_game.h"
 
+#include <cstdint>
 #include <cstring>
 #include <string>
 
+#include "il2cpp/azur_promilia_runtime.h"
 #include "input/input_manager.h"
 #include "utils/aarch64.h"
 #include "utils/assemble_utils.h"
 #include "utils/log.h"
 #include "utils/memory_utils.h"
 #include "utils/task_utils.h"
+#include "utils/unity_utils.h"
 
-using il2cpp::azur_promilia::EAppPlatform;
 using il2cpp::azur_promilia::EPlatform;
 using il2cpp::azur_promilia::EUIStatus;
 
@@ -90,8 +92,10 @@ void AzurPromiliaGame::WaitAssembliesAndSetup() {
     SetupCameraMovement();
     SetupMouseDragAndScroll();
     SetupSoulEssencePrefabPlatform();
+    SetupGachaShowAssets();
     DisableStandbyDetector();
     RegisterUIEvents();
+    SetupUISceneAssets();
     LogInfo("azur_promilia: pc mode setup complete");
   };
 
@@ -234,6 +238,30 @@ void AzurPromiliaGame::SetupSoulEssencePrefabPlatform() {
   }
 }
 
+void AzurPromiliaGame::SetupGachaShowAssets() {
+  void* func = il2cpp_->GetMethodPointer_PageGachaShow_OnPreOpenGacha();
+  if (func == nullptr) {
+    return;
+  }
+  void* target = il2cpp_->GetMethodPointer_AppConfigManager_GetIsMobilePlatformForUI();
+  if (target == nullptr) {
+    return;
+  }
+  void* bl = AssembleUtils::FindFirstBL(func, target, 800);
+  if (bl != nullptr) {
+    uint8_t instruction[] = {0x20, 0x00, 0x80, 0xD2};  // MOV X0, #1
+    MemoryUtils::WriteMemory(bl, instruction, sizeof(instruction));
+
+    void* next = reinterpret_cast<void*>(reinterpret_cast<uint32_t*>(bl) + 1);
+    void* bl2 = AssembleUtils::FindFirstBL(next, target, 100);
+    if (bl2 != nullptr) {
+      MemoryUtils::WriteMemory(bl2, instruction, sizeof(instruction));
+    }
+  } else {
+    LogError("azur_promilia: cannot find AppConfigManager.IsMobilePlatformForUI in PageGachaShow.OnPreOpenGacha()");
+  }
+}
+
 void AzurPromiliaGame::DisableStandbyDetector() {
   void* func = il2cpp_->GetMethodPointer_StandbyInputDetector_HasRecentInput();
   if (func == nullptr) {
@@ -245,117 +273,99 @@ void AzurPromiliaGame::DisableStandbyDetector() {
 
 void AzurPromiliaGame::RegisterUIEvents() {
   TaskUtils::RunDelayed(1.0f, [this]() {
-    il2cpp_->UIManager_RegisterEvent(EUIStatus::ReqOpen, reinterpret_cast<void*>(&AzurPromiliaGame::OnPageReqOpen));
     il2cpp_->UIManager_RegisterEvent(EUIStatus::PreOpen, reinterpret_cast<void*>(&AzurPromiliaGame::OnPagePreOpen));
-    il2cpp_->UIManager_RegisterEvent(EUIStatus::Opened, reinterpret_cast<void*>(&AzurPromiliaGame::OnPageOpened));
     il2cpp_->UIManager_RegisterEvent(EUIStatus::Closed, reinterpret_cast<void*>(&AzurPromiliaGame::OnPageClosed));
   });
 }
 
-namespace {
-
-// Some pages request assets that only exist on the PC platform, which leaves
-// them black or impossible to open. We switch back to the iOS platform for
-// those pages: OverrideDuringCreation switches while the page is created and
-// restores Standalone once the page exists, while OverrideForLifetime keeps
-// iOS until the page closes.
-enum class PagePlatformMode {
-  OverrideDuringCreation,
-  OverrideForLifetime,
-};
-
-struct PagePlatformOverride {
-  const char* page_name;
-  PagePlatformMode mode;
-};
-
-constexpr PagePlatformOverride kPagePlatformOverrides[] = {
-    {"pageFormationMain", PagePlatformMode::OverrideDuringCreation},
-    {"pageWearPet", PagePlatformMode::OverrideDuringCreation},
-    {"pagePetSkin", PagePlatformMode::OverrideDuringCreation},
-    {"pageGachaShow", PagePlatformMode::OverrideDuringCreation},
-    {"pageEntrustDungeonSettlement", PagePlatformMode::OverrideDuringCreation},
-    {"pageAbbysDungeonSettlement", PagePlatformMode::OverrideDuringCreation},
-    {"pageActivityNDaySign", PagePlatformMode::OverrideDuringCreation},
-    {"pageHero", PagePlatformMode::OverrideForLifetime},
-    {"pagePet", PagePlatformMode::OverrideForLifetime},
-};
-
-std::string PageNameToString(AzurPromiliaIl2CppRuntime* il2cpp, void* page_name) {
-  if (page_name == nullptr) {
-    return std::string();
-  }
-  const char16_t* chars = il2cpp->Il2CppString_GetChars(page_name);
-  const int length = il2cpp->Il2CppString_GetLength(page_name);
-  std::string name;
-  for (int i = 0; i < length; i++) {
-    name.push_back(chars[i] & 0xFF);
-  }
-  return name;
-}
-
-const PagePlatformOverride* FindPagePlatformOverride(const std::string& page_name) {
-  for (const PagePlatformOverride& override_entry : kPagePlatformOverrides) {
-    if (page_name == override_entry.page_name) {
-      return &override_entry;
-    }
-  }
-  return nullptr;
-}
-
-}  // namespace
-
-void AzurPromiliaGame::OnPageReqOpen(int id, void* varlist) {
+void AzurPromiliaGame::OnPagePreOpen(int status, void* varlist) {
   if (instance_ == nullptr) {
     return;
   }
 
   void* raw_page_name = instance_->il2cpp_->VarList_GetString(varlist, 0);
-  const std::string page_name = PageNameToString(instance_->il2cpp_, raw_page_name);
-  if (FindPagePlatformOverride(page_name) != nullptr) {
-    instance_->il2cpp_->AppConfigManager_SetUIPlatformOverride(EAppPlatform::IOS);
-  }
-}
-
-void AzurPromiliaGame::OnPagePreOpen(int id, void* varlist) {
-  if (instance_ == nullptr) {
-    return;
-  }
-
-  void* raw_page_name = instance_->il2cpp_->VarList_GetString(varlist, 0);
-  const std::string page_name = PageNameToString(instance_->il2cpp_, raw_page_name);
+  const std::string page_name = UnityUtils::StringToUtf8(instance_->il2cpp_, raw_page_name);
   instance_->page_manager_->OnPagePreOpen(page_name, raw_page_name);
 }
 
-void AzurPromiliaGame::OnPageOpened(int id, void* varlist) {
+void AzurPromiliaGame::OnPageClosed(int status, void* varlist) {
   if (instance_ == nullptr) {
     return;
   }
 
   void* raw_page_name = instance_->il2cpp_->VarList_GetString(varlist, 0);
-  const std::string page_name = PageNameToString(instance_->il2cpp_, raw_page_name);
-  const PagePlatformOverride* override_entry = FindPagePlatformOverride(page_name);
-  if (override_entry != nullptr &&
-      override_entry->mode == PagePlatformMode::OverrideDuringCreation) {
-    instance_->il2cpp_->AppConfigManager_SetUIPlatformOverride(EAppPlatform::Standalone);
-  }
-
+  const std::string page_name = UnityUtils::StringToUtf8(instance_->il2cpp_, raw_page_name);
+  instance_->page_manager_->OnPageClosed(page_name);
 }
 
-void AzurPromiliaGame::OnPageClosed(int id, void* varlist) {
-  if (instance_ == nullptr) {
+namespace {
+
+using GOLoaderSpawnFn = void* (*)(void*, void*, void*, bool, int, int, bool, bool);
+using GOLoaderSpawnAsyncFn = uint32_t (*)(void*, void*, void*, void*, bool, int, int, bool, bool, bool, bool);
+
+UDI_GENERATE_STUB(GOLoader_Spawn_Original);
+UDI_GENERATE_STUB(GOLoader_SpawnAsync_Original);
+
+constexpr const char* kPathComponentStandalone = "UIScene/Standlone/";
+constexpr const char* kPathComponentMobile = "UIScene/Mobile/";
+
+}  // namespace
+
+void AzurPromiliaGame::SetupUISceneAssets() {
+  void* spawn = il2cpp_->GetMethodPointer_GOLoader_Spawn();
+  if (spawn == nullptr) {
+    LogError("azur_promilia: GOLoader.Spawn method not found");
     return;
   }
 
-  void* raw_page_name = instance_->il2cpp_->VarList_GetString(varlist, 0);
-  const std::string page_name = PageNameToString(instance_->il2cpp_, raw_page_name);
-  const PagePlatformOverride* override_entry = FindPagePlatformOverride(page_name);
-  if (override_entry != nullptr &&
-      override_entry->mode == PagePlatformMode::OverrideForLifetime) {
-    instance_->il2cpp_->AppConfigManager_SetUIPlatformOverride(EAppPlatform::Standalone);
+  void* spawn_async = il2cpp_->GetMethodPointer_GOLoader_SpawnAsync();
+  if (spawn_async == nullptr) {
+    LogError("azur_promilia: GOLoader.SpawnAsync method not found");
+    return;
   }
 
-  instance_->page_manager_->OnPageClosed(page_name);
+  AssembleUtils::Hook(
+      spawn, reinterpret_cast<void*>(&AzurPromiliaGame::GOLoader_Spawn),
+      reinterpret_cast<void*>(&GOLoader_Spawn_Original));
+  AssembleUtils::Hook(
+      spawn_async, reinterpret_cast<void*>(&AzurPromiliaGame::GOLoader_SpawnAsync),
+      reinterpret_cast<void*>(&GOLoader_SpawnAsync_Original));
+}
+
+void* AzurPromiliaGame::GOLoader_Spawn(void* go_loader, void* asset_path,
+    void* parent, bool default_active, int operation_module, int priority,
+    bool instantiate_async, bool set_origin_anchored_position) {
+
+  if (instance_ != nullptr) {
+    asset_path = instance_->ToMobileAssetPath(asset_path);
+  }
+
+  return reinterpret_cast<GOLoaderSpawnFn>(&GOLoader_Spawn_Original)(
+      go_loader, asset_path, parent, default_active, operation_module, priority,
+      instantiate_async, set_origin_anchored_position);
+}
+
+uint32_t AzurPromiliaGame::GOLoader_SpawnAsync(void* go_loader, void* asset_path,
+    void* callback, void* parent, bool default_active, int operation_module,
+    int priority, bool instantiate_async, bool set_origin_anchored_position,
+    bool load_prefab_sync, bool is_ui) {
+
+  if (instance_ != nullptr) {
+    asset_path = instance_->ToMobileAssetPath(asset_path);
+  }
+
+  return reinterpret_cast<GOLoaderSpawnAsyncFn>(&GOLoader_SpawnAsync_Original)(
+      go_loader, asset_path, callback, parent, default_active, operation_module,
+      priority, instantiate_async, set_origin_anchored_position, load_prefab_sync, is_ui);
+}
+
+void* AzurPromiliaGame::ToMobileAssetPath(void* asset_path) {
+  if (UnityUtils::StringContainsAscii(il2cpp_, asset_path, kPathComponentStandalone)) {
+    return il2cpp_->System_String_Replace(asset_path,
+        il2cpp_->Il2CppString_New(kPathComponentStandalone),
+        il2cpp_->Il2CppString_New(kPathComponentMobile));
+  }
+  return asset_path;
 }
 
 }  // namespace unideskinput
