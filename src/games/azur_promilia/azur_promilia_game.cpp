@@ -88,6 +88,7 @@ void AzurPromiliaGame::WaitAssembliesAndSetup() {
   };
 
   auto callback = [this]() {
+    SetupFrameRate();
     SetupDynamicAtlasPadding();
     SetupCameraMovement();
     SetupMouseDragAndScroll();
@@ -100,6 +101,30 @@ void AzurPromiliaGame::WaitAssembliesAndSetup() {
   };
 
   TaskUtils::WaitUntil(0.1f, condition, callback);
+}
+
+void AzurPromiliaGame::SetupFrameRate() {
+  void* func = il2cpp_->GetMethodPointer_DeviceQualityValueHandler_HandleTargetFrameRate();
+  if (func == nullptr) {
+    return;
+  }
+  void* target = il2cpp_->GetMethodPointer_AppConfigManager_GetIsMobilePlatform();
+  if (target == nullptr) {
+    return;
+  }
+  void* bl = AssembleUtils::FindFirstBL(func, target, 100);
+  if (bl != nullptr) {
+    uint8_t instruction[] = {0x00, 0x00, 0x80, 0xD2};  // MOV X0, #0
+    MemoryUtils::WriteMemory(bl, instruction, sizeof(instruction));
+
+    void* next = reinterpret_cast<void*>(reinterpret_cast<uint32_t*>(bl) + 1);
+    void* bl2 = AssembleUtils::FindFirstBL(next, target, 100);
+    if (bl2 != nullptr) {
+      MemoryUtils::WriteMemory(bl2, instruction, sizeof(instruction));
+    }
+  } else {
+    LogError("azur_promilia: cannot find AppConfigManager.IsMobilePlatform in DeviceQualityValueHandler.HandleTargetFrameRate()");
+  }
 }
 
 void AzurPromiliaGame::SetupDynamicAtlasPadding() {

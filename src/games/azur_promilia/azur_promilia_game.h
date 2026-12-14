@@ -30,6 +30,7 @@ class AzurPromiliaGame : public Game {
       bool load_prefab_sync, bool is_ui);
   void RefreshAOTBehaviorOnPlatform();
   void WaitAssembliesAndSetup();
+  void SetupFrameRate();
   void SetupDynamicAtlasPadding();
   void SetupCameraMovement();
   void SetupMouseDragAndScroll();
