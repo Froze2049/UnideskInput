@@ -67,7 +67,10 @@ class AzurPromiliaIl2CppRuntime : public il2cpp::core::Il2CppRuntimeBase {
   void UIManager_RegisterEvent(EUIStatus event_type, void* func);
   void* VarList_GetString(void* instance, int index);
   void* GetMethodPointer_UnityEngine_Application_GetIsMobilePlatform();
+  void* GetMethodPointer_UnityEngine_Screen_SetResolution();
+  void* GetMethodPointer_AppConfigManager_GetIsMobilePlatform();
   void* GetMethodPointer_AppConfigManager_GetIsMobilePlatformForUI();
+  void* GetMethodPointer_DeviceQualityValueHandler_HandleTargetFrameRate();
   void* GetMethodPointer_DynamicAtlasManager_Initialize();
   void* GetMethodPointer_FingerCenter_GetAllFingersNoAlloc();
   void* GetMethodPointer_FingerCenter_GetFingerCount();
