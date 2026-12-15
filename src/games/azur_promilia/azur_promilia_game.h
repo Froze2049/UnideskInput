@@ -29,6 +29,7 @@ class AzurPromiliaGame : public Game {
       int priority, bool instantiate_async, bool set_origin_anchored_position,
       bool load_prefab_sync, bool is_ui);
   void RefreshAOTBehaviorOnPlatform();
+  void DisableResolutionChange();
   void WaitAssembliesAndSetup();
   void SetupFrameRate();
   void SetupDynamicAtlasPadding();

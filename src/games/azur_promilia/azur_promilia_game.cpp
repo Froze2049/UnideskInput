@@ -58,6 +58,7 @@ void AzurPromiliaGame::InitializeInput() {
 void AzurPromiliaGame::InitializePCMode() {
   il2cpp_->RuntimeConfigurationManager_SetClientUiPlatformPc();
   RefreshAOTBehaviorOnPlatform();
+  DisableResolutionChange();
   WaitAssembliesAndSetup();
 }
 
@@ -80,6 +81,15 @@ void AzurPromiliaGame::RefreshAOTBehaviorOnPlatform() {
   };
 
   TaskUtils::WaitUntil(1.0f, condition, callback);
+}
+
+void AzurPromiliaGame::DisableResolutionChange() {
+  void* func = il2cpp_->GetMethodPointer_UnityEngine_Screen_SetResolution();
+  if (func == nullptr) {
+    return;
+  }
+  uint8_t instruction[] = {0xC0, 0x03, 0x5F, 0xD6};  // RET
+  MemoryUtils::WriteMemory(func, instruction, sizeof(instruction));
 }
 
 void AzurPromiliaGame::WaitAssembliesAndSetup() {
