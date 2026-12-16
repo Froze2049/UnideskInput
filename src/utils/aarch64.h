@@ -175,6 +175,18 @@ inline uint32_t* FindAdrlString(uint32_t* p, const char* prefix) {
   return nullptr;
 }
 
+// Encodes "B target" at addr, or 0 when the target is out of branch range.
+inline uint32_t BuildB(void* addr, void* target) {
+  const intptr_t offset = reinterpret_cast<intptr_t>(target) - reinterpret_cast<intptr_t>(addr);
+
+  if (offset % 4 != 0) return 0;
+
+  const int64_t imm26 = offset / 4;
+  if (imm26 < -(1LL << 25) || imm26 > (1LL << 25) - 1) return 0;
+
+  return 0x14000000u | (static_cast<uint32_t>(imm26) & 0x03FFFFFFu);
+}
+
 // Encodes "BL target" at addr, or 0 when the target is out of branch range.
 inline uint32_t BuildBl(void* addr, void* target) {
   const intptr_t offset = reinterpret_cast<intptr_t>(target) - reinterpret_cast<intptr_t>(addr);
@@ -184,7 +196,7 @@ inline uint32_t BuildBl(void* addr, void* target) {
   const int32_t imm26 = static_cast<int32_t>(offset / 4);
   if (imm26 < -(1LL << 25) || imm26 > (1LL << 25) - 1) return 0;
 
-  return 0x94000000 | imm26;
+  return 0x94000000 | (static_cast<uint32_t>(imm26) & 0x03FFFFFFu);
 }
 
 // Encodes "ADRP rd, addr; ADD rd, rd, target" as a {adrp, add} pair.

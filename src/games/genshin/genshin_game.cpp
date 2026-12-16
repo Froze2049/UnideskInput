@@ -6,6 +6,7 @@
 #include "games/genshin/genshin_legacy_input_handler.h"
 #include "il2cpp/il2cpp_runtime.h"
 #include "input/input_manager.h"
+#include "utils/aarch64.h"
 #include "utils/assemble_utils.h"
 #include "utils/log.h"
 #include "utils/memory_utils.h"
@@ -55,7 +56,7 @@ void GenshinGame::InitializePCMode() {
 void GenshinGame::SetupLayoutVersion() {
   void* func = il2cpp_->GetMethodPointer_Miscs_GetApplicationPlatform();
   if (func != nullptr) {
-    AssembleUtils::Redirect(func, (void*)&Miscs_GetApplicationPlatform);
+    AssembleUtils::Redirect(func, reinterpret_cast<void*>(&Miscs_GetApplicationPlatform));
   }
 }
 
@@ -69,10 +70,31 @@ int GenshinGame::Miscs_GetApplicationPlatform() {
 }
 
 void GenshinGame::SetupInputDeviceType() {
-  void* func = il2cpp_->GetMethodPointer_UnityEngine_Application_GetPlatform();
-  if (func != nullptr) {
-    AssembleUtils::Redirect(func, (void*)&Application_GetPlatform);
+  // Application.get_platform() is only two instructions (MOV X0, #8; RET), so
+  // the three-instruction trampoline would overwrite the next function. Reuse
+  // Application.get_isMobilePlatform() as the landing area instead.
+  void* get_platform = il2cpp_->GetMethodPointer_UnityEngine_Application_GetPlatform();
+  if (get_platform == nullptr) {
+    return;
   }
+
+  void* is_mobile_platform = il2cpp_->GetMethodPointer_UnityEngine_Application_GetIsMobilePlatform();
+  if (is_mobile_platform == nullptr) {
+    return;
+  }
+
+  // Step 1: Use two instructions to make Application.get_isMobilePlatform()
+  // always return true.
+  uint8_t return_true[] = {0x20, 0x00, 0x80, 0xD2, 0xC0, 0x03, 0x5F, 0xD6};
+  MemoryUtils::WriteMemory(is_mobile_platform, return_true, sizeof(return_true));
+
+  // Step 2: Place the trampoline right after those two instructions.
+  void* trampoline = reinterpret_cast<void*>(reinterpret_cast<intptr_t>(is_mobile_platform) + 8);
+  AssembleUtils::Redirect(trampoline, reinterpret_cast<void*>(&Application_GetPlatform));
+
+  // Step 3: Patch Application.get_platform() with a single B to the trampoline.
+  uint32_t b_jump = aarch64::BuildB(get_platform, trampoline);
+  MemoryUtils::WriteMemory(get_platform, reinterpret_cast<uint8_t*>(&b_jump), sizeof(b_jump));
 }
 
 int GenshinGame::Application_GetPlatform() {
