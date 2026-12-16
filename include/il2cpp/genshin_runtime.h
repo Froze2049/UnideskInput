@@ -10,12 +10,13 @@ class GenshinIl2CppRuntime : public il2cpp::core::Il2CppRuntimeBase {
 
   bool CanResolveInternalCalls() const override;
 
+  void* GetMethodPointer_UnityEngine_Application_GetIsMobilePlatform();
   void* GetMethodPointer_UnityEngine_Application_GetPlatform();
   void* GetMethodPointer_UnityEngine_Input_GetKey();
-  void* GetMethodPointer_Miscs_GetApplicationPlatform();
-  void* GetMethodPointer_EasyTouch_Update();
   void* GetMethodPointer_ConfigVars_GetPlatformVar_disableKeyboard();
   void* GetMethodPointer_ConfigVars_GetPlatformVar_disableMouse();
+  void* GetMethodPointer_EasyTouch_Update();
+  void* GetMethodPointer_Miscs_GetApplicationPlatform();
 };
 
 }  // namespace il2cpp::genshin
