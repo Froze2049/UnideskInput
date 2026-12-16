@@ -19,15 +19,21 @@ class GenshinGame : public Game {
   void InitializePCMode() override;
 
  private:
-  std::vector<int> SearchByteSequences();
-  void SetupLayoutVersion(int offset);
-  void SetupInputDeviceType(int offset);
+  static int Miscs_GetApplicationPlatform();
+  static int Application_GetPlatform();
+  void SetupLayoutVersion();
+  void SetupInputDeviceType();
   void SetupRewiredKeyboard();
   void SetupRewiredMouse();
   void CheckIsShowUnityView();
   std::vector<TouchCallerInfo> GetTouchCallers();
+  bool IsLayoutManagerInitFunc(void* addr);
+  bool IsInputManagerInitFunc(void* addr);
 
+  static GenshinGame* instance_;
   GenshinIl2CppRuntime* il2cpp_;
+  void* layout_manager_init_func_ = nullptr;
+  void* input_manager_init_func_ = nullptr;
 };
 
 }  // namespace unideskinput

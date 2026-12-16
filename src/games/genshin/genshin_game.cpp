@@ -1,23 +1,29 @@
 #include "games/genshin/genshin_game.h"
 
+#include <cstdint>
 #include <cstring>
 
 #include "games/genshin/genshin_legacy_input_handler.h"
+#include "il2cpp/il2cpp_runtime.h"
 #include "input/input_manager.h"
 #include "utils/assemble_utils.h"
 #include "utils/log.h"
 #include "utils/memory_utils.h"
 #include "utils/platform_utils.h"
 #include "utils/task_utils.h"
-#include "utils/unity_utils.h"
+
+using il2cpp::core::UnityEngine::RuntimePlatform;
 
 namespace unideskinput {
+
+GenshinGame* GenshinGame::instance_ = nullptr;
 
 GenshinGame::GenshinGame() {
   SetIsHoyoGame(true);
   SetStartupDelay(0.0f);
   SetIl2CppRuntime(std::make_unique<GenshinIl2CppRuntime>(GetUnityLibraryPath()));
   il2cpp_ = GetIl2CppRuntime<GenshinIl2CppRuntime>();
+  instance_ = this;
 }
 
 bool GenshinGame::MatchesBundleId(const char* bundle_id) {
@@ -38,74 +44,44 @@ void GenshinGame::InitializeInput() {
 }
 
 void GenshinGame::InitializePCMode() {
-  std::vector<int> offsets = SearchByteSequences();
-  SetupLayoutVersion(offsets[0]);
-  SetupInputDeviceType(offsets[1]);
+  SetupLayoutVersion();
+  SetupInputDeviceType();
   SetupRewiredKeyboard();
   SetupRewiredMouse();
   CheckIsShowUnityView();
   LogInfo("genshin: pc mode setup complete");
 }
 
-std::vector<int> GenshinGame::SearchByteSequences() {
-  std::string path = GetUnityLibraryPath();
-  std::vector<std::vector<uint8_t>> patterns;
-  patterns.push_back(std::vector<uint8_t>{
-      0xE8, 0x03, 0x00, 0xAA, 0x1F, 0x2C, 0x00, 0x71,
-      0x6D, 0x01, 0x00, 0x54, 0x1F, 0x65, 0x00, 0x71,
-      0xA0, 0x00, 0x00, 0x54, 0x1F, 0x8D, 0x00, 0x71});
-  patterns.push_back(std::vector<uint8_t>{
-      0x1F, 0x2C, 0x00, 0x71, 0xAD, 0x02, 0x00, 0x54,
-      0x1F, 0x88, 0x00, 0x71, 0x48, 0x04, 0x00, 0x54,
-      0xE8, 0x03, 0x00, 0x2A, 0x29, 0x00, 0x80, 0x52,
-      0x28, 0x21, 0xC8, 0x9A, 0x09, 0x40, 0xA0, 0xD2,
-      0xC9, 0x00, 0xC0, 0xF2, 0x1F, 0x01, 0x09, 0xEA});
-
-  return PlatformUtils::SearchBytesInFile(path.c_str(), patterns);
+void GenshinGame::SetupLayoutVersion() {
+  void* func = il2cpp_->GetMethodPointer_Miscs_GetApplicationPlatform();
+  if (func != nullptr) {
+    AssembleUtils::Redirect(func, (void*)&Miscs_GetApplicationPlatform);
+  }
 }
 
-void GenshinGame::SetupLayoutVersion(int offset) {
-  if (offset < 0) {
-    LogError("genshin: cannot find byte sequence of InitLayoutVersion()");
-    return;
+int GenshinGame::Miscs_GetApplicationPlatform() {
+  void* addr = __builtin_return_address(0);
+  if (instance_ != nullptr && instance_->IsLayoutManagerInitFunc(addr)) {
+    return static_cast<int>(RuntimePlatform::WindowsPlayer);
+  } else {
+    return static_cast<int>(RuntimePlatform::IPhonePlayer);
   }
-
-  void* bl = reinterpret_cast<void*>(il2cpp_->GetBaseAddress() + offset - 4);
-
-  void* target = il2cpp_->GetMethodPointer_Miscs_GetApplicationPlatform();
-  if (target == nullptr) {
-    return;
-  }
-
-  if (!AssembleUtils::IsBL(bl, target)) {
-    LogError("genshin: cannot find Miscs.GetApplicationPlatform() in InitLayoutVersion()");
-    return;
-  }
-
-  uint8_t instruction[] = {0x40, 0x00, 0x80, 0xD2};  // MOV X0, #2
-  MemoryUtils::WriteMemory(bl, instruction, sizeof(instruction));
 }
 
-void GenshinGame::SetupInputDeviceType(int offset) {
-  if (offset < 0) {
-    LogError("genshin: cannot find byte sequence of InitInputDeviceType()");
-    return;
+void GenshinGame::SetupInputDeviceType() {
+  void* func = il2cpp_->GetMethodPointer_UnityEngine_Application_GetPlatform();
+  if (func != nullptr) {
+    AssembleUtils::Redirect(func, (void*)&Application_GetPlatform);
   }
+}
 
-  void* bl = reinterpret_cast<void*>(il2cpp_->GetBaseAddress() + offset - 4);
-
-  void* target = il2cpp_->GetMethodPointer_UnityEngine_Application_GetPlatform();
-  if (target == nullptr) {
-    return;
+int GenshinGame::Application_GetPlatform() {
+  void* addr = __builtin_return_address(0);
+  if (instance_ != nullptr && instance_->IsInputManagerInitFunc(addr)) {
+    return static_cast<int>(RuntimePlatform::WindowsPlayer);
+  } else {
+    return static_cast<int>(RuntimePlatform::IPhonePlayer);
   }
-
-  if (!AssembleUtils::IsBL(bl, target)) {
-    LogError("genshin: cannot find Application.platform in InitInputDeviceType()");
-    return;
-  }
-
-  uint8_t instruction[] = {0x40, 0x00, 0x80, 0xD2};  // MOV X0, #2
-  MemoryUtils::WriteMemory(bl, instruction, sizeof(instruction));
 }
 
 void GenshinGame::SetupRewiredKeyboard() {
@@ -146,6 +122,79 @@ std::vector<TouchCallerInfo> GenshinGame::GetTouchCallers() {
     LogError("genshin: cannot find EasyTouch.Update()");
   }
   return callers;
+}
+
+namespace {
+
+bool MatchesLayoutManagerInitFunc(void* addr) {
+  uint32_t* p = reinterpret_cast<uint32_t*>(addr);
+  int matches = 0;
+  for (int i = 0; i < 10; i++, p++) {
+    uint32_t inst = *p;
+    // CMP W0, #0xB
+    if (inst == 0x71002C1F) {
+      matches++;
+    }
+    // CMP W0, #0x19
+    else if (inst == 0x7100641F) {
+      matches++;
+    }
+    // CMP W0, #0x22
+    else if (inst == 0x7100881F) {
+      matches++;
+    }
+    // CMP W0, #0x23
+    else if (inst == 0x71008C1F) {
+      matches++;
+    }
+  }
+  return matches == 4;
+}
+
+bool MatchesInputManagerInitFunc(void* addr) {
+  uint32_t* p = reinterpret_cast<uint32_t*>(addr);
+  int matches = 0;
+  for (int i = 0; i < 10; i++, p++) {
+    uint32_t inst = *p;
+    //  CMP W0, #0xB
+    if (inst == 0x71002C1F) {
+      matches++;
+    }
+    // CMP W0, #0x22
+    else if (inst == 0x7100881F) {
+      matches++;
+    }
+    // MOV X9, #0x602000000 (two instructions)
+    else if (inst == 0xD2A04009) {
+      matches++;
+    }
+    else if (inst == 0xF2C000C9) {
+      matches++;
+    }
+  }
+  return matches == 4;
+}
+
+} // namespace
+
+bool GenshinGame::IsLayoutManagerInitFunc(void* addr) {
+  if (layout_manager_init_func_ == nullptr) {
+    if (MatchesLayoutManagerInitFunc(addr)) {
+      layout_manager_init_func_ = addr;
+      LogInfo("genshin: found caller address inside LayoutManager.Init()");
+    }
+  }
+  return addr == layout_manager_init_func_;
+}
+
+bool GenshinGame::IsInputManagerInitFunc(void* addr) {
+  if (input_manager_init_func_ == nullptr) {
+    if (MatchesInputManagerInitFunc(addr)) {
+      input_manager_init_func_ = addr;
+      LogInfo("genshin: found caller address inside InputManager.Init()");
+    }
+  }
+  return addr == input_manager_init_func_;
 }
 
 }  // namespace unideskinput
