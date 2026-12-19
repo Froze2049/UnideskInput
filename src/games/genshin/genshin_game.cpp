@@ -76,7 +76,7 @@ bool MatchesLayoutManagerMobileMaskFunc(void* addr) {
          p[3] == 0xD2812009 && p[4] == 0xF2C00109;
 }
 
-// LayoutManager PC platform check (off=0x767af78):
+// LayoutManager PC platform check:
 //   ADRP X23, ...; ADD X23, ...; ADRP X22, ...; ADD X22, ...; CMP W0, #2; B.NE +0x34; MOV X0, X19; BL ...
 bool MatchesLayoutManagerPCCheckFunc(void* addr) {
   const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
@@ -96,7 +96,7 @@ bool MatchesInputManagerIsMobileFunc(void* addr) {
          p[3] == 0x1A8883E8 && p[4] == 0x12000100;
 }
 
-// InputManager cached platform field store during init (off=0x43e9ed0):
+// InputManager cached platform field store during init:
 //   STR W0, [X19, #0x138]; STRB WZR, [X19, #0x17A]; ...; LDR X8, [X22]; ...; MOV X0, X19
 bool MatchesInputManagerCachePlatformFunc(void* addr) {
   const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
@@ -104,7 +104,7 @@ bool MatchesInputManagerCachePlatformFunc(void* addr) {
          p[4] == 0xF94002C8 && p[7] == 0xAA1303E0;
 }
 
-// InputManager init PC/Android feature gate (off=0x43e16e8):
+// InputManager init PC/Android hot-switch feature gate:
 //   CMP W0, #2; B.NE +0x14; MOV W0, #1; LDP X29, X30, [SP, #0x10]; LDP X20, X19, [SP], #0x20; RET; BL ...; CMP W0, #0xB
 bool MatchesInputManagerAutoSwitchGateFunc(void* addr) {
   const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
@@ -129,15 +129,7 @@ bool MatchesSettingsIPhoneCheckFunc(void* addr) {
          (p[5] & 0xFF00001F) == 0x34000000;
 }
 
-// Runtime input/controller mobile check (off=0x8db6680):
-//   CMP W0, #0xB; B.EQ +0xC; CMP W0, #0x8; B.NE +0x34; ...; LDR X0, [X19, X8]; LDRB W8, [X0, #0xCF]
-bool MatchesRuntimeInputMobileCheckFunc(void* addr) {
-  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
-  return p[0] == 0x71002C1F && p[1] == 0x54000060 && p[2] == 0x7100201F &&
-         p[3] == 0x540001A1 && p[6] == 0xF8686A60 && p[7] == 0x39433C08;
-}
-
-// Paimon menu / settings layout PC check (off=0x1a147d4):
+// Paimon menu / settings layout PC check:
 //   CMP W0, #7; B.EQ +0xC; CMP W0, #2; B.NE +0x2C; LDR X8, [X19]; ...; LDR X8, [X8, X9]; CBZ X8, ...
 bool MatchesPaimonMenuPCCheckFunc(void* addr) {
   const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
@@ -154,7 +146,6 @@ bool IsRuntimePCPlatformCaller(void* addr) {
   static void* input_autoswitch_gate_caller = nullptr;
   static void* settings_platform_caller = nullptr;
   static void* settings_iphone_caller = nullptr;
-  static void* runtime_input_mobile_caller = nullptr;
   static void* paimon_menu_pc_caller = nullptr;
 
   if (addr != nullptr &&
@@ -165,7 +156,6 @@ bool IsRuntimePCPlatformCaller(void* addr) {
        addr == input_autoswitch_gate_caller ||
        addr == settings_platform_caller ||
        addr == settings_iphone_caller ||
-       addr == runtime_input_mobile_caller ||
        addr == paimon_menu_pc_caller)) {
     return true;
   }
@@ -203,11 +193,6 @@ bool IsRuntimePCPlatformCaller(void* addr) {
   if (settings_iphone_caller == nullptr && MatchesSettingsIPhoneCheckFunc(addr)) {
     settings_iphone_caller = addr;
     LogInfo("genshin: matched Settings iPhone check");
-    return true;
-  }
-  if (runtime_input_mobile_caller == nullptr && MatchesRuntimeInputMobileCheckFunc(addr)) {
-    runtime_input_mobile_caller = addr;
-    LogInfo("genshin: matched runtime input mobile check");
     return true;
   }
   if (paimon_menu_pc_caller == nullptr && MatchesPaimonMenuPCCheckFunc(addr)) {
