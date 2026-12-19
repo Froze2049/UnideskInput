@@ -1,11 +1,7 @@
 #include "games/genshin/genshin_game.h"
 
-#include <chrono>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
-#include <mutex>
-#include <unordered_map>
 
 #include "games/genshin/genshin_legacy_input_handler.h"
 #include "il2cpp/il2cpp_runtime.h"
@@ -22,51 +18,6 @@ using il2cpp::core::UnityEngine::RuntimePlatform;
 namespace unideskinput {
 
 namespace {
-
-struct ProbeEntry {
-  int64_t last_log_ms = 0;
-  int log_count = 0;
-};
-
-void ProbeUnmatchedCaller(const char* api_name, void* addr, intptr_t base_addr) {
-  if (addr == nullptr) {
-    return;
-  }
-
-  const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
-  const uintptr_t key = reinterpret_cast<uintptr_t>(addr) ^
-                        (api_name[0] == 'M' ? 0x1ULL : 0x2ULL);
-
-  int log_count = 0;
-  {
-    static std::mutex mu;
-    static std::unordered_map<uintptr_t, ProbeEntry> seen;
-    std::lock_guard<std::mutex> lock(mu);
-    auto& entry = seen[key];
-    if (entry.log_count == 0) {
-      entry.log_count = 1;
-      entry.last_log_ms = now_ms;
-      log_count = 1;
-    } else if (entry.log_count < 30 && (now_ms - entry.last_log_ms) >= 3000) {
-      entry.log_count++;
-      entry.last_log_ms = now_ms;
-      log_count = entry.log_count;
-    } else {
-      return;
-    }
-  }
-
-  const intptr_t offset = reinterpret_cast<intptr_t>(addr) - base_addr;
-  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
-  char buf[256];
-  std::snprintf(
-      buf, sizeof(buf),
-      "genshin-probe[%s] #%d off=0x%tx inst=%08x %08x %08x %08x %08x %08x %08x %08x",
-      api_name, log_count, offset,
-      p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
-  LogInfo(buf);
-}
 
 bool MatchesLayoutManagerInitFunc(void* addr) {
   uint32_t* p = reinterpret_cast<uint32_t*>(addr);
@@ -125,12 +76,40 @@ bool MatchesLayoutManagerMobileMaskFunc(void* addr) {
          p[3] == 0xD2812009 && p[4] == 0xF2C00109;
 }
 
+// LayoutManager PC platform check (off=0x767af78):
+//   ADRP X23, ...; ADD X23, ...; ADRP X22, ...; ADD X22, ...; CMP W0, #2; B.NE +0x34; MOV X0, X19; BL ...
+bool MatchesLayoutManagerPCCheckFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return (p[0] & 0x9F00001F) == 0x90000017 &&
+         (p[2] & 0x9F00001F) == 0x90000016 &&
+         p[4] == 0x7100081F &&
+         p[5] == 0x540001A1 &&
+         p[6] == 0xAA1303E0 &&
+         (p[7] & 0xFC000000) == 0x94000000;
+}
+
 // InputManager runtime mobile platform check during controller switch (bits 8, 11):
 //   CMP W0, #0xB; MOV W8, #0x900; LSR W8, W8, W0; CSEL W8, WZR, W8, HI; AND W0, W8, #1
 bool MatchesInputManagerIsMobileFunc(void* addr) {
   const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
   return p[0] == 0x71002C1F && p[1] == 0x52812008 && p[2] == 0x1AC02508 &&
          p[3] == 0x1A8883E8 && p[4] == 0x12000100;
+}
+
+// InputManager cached platform field store during init (off=0x43e9ed0):
+//   STR W0, [X19, #0x138]; STRB WZR, [X19, #0x17A]; ...; LDR X8, [X22]; ...; MOV X0, X19
+bool MatchesInputManagerCachePlatformFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0xB9013A60 && p[1] == 0x3905EA7F &&
+         p[4] == 0xF94002C8 && p[7] == 0xAA1303E0;
+}
+
+// InputManager init PC/Android feature gate (off=0x43e16e8):
+//   CMP W0, #2; B.NE +0x14; MOV W0, #1; LDP X29, X30, [SP, #0x10]; LDP X20, X19, [SP], #0x20; RET; BL ...; CMP W0, #0xB
+bool MatchesInputManagerAutoSwitchGateFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x7100081F && p[1] == 0x540000A1 && p[2] == 0x52800020 &&
+         p[3] == 0xA9417BFD && p[5] == 0xD65F03C0 && p[7] == 0x71002C1F;
 }
 
 // Settings UI platform switch (CMP #0xB, #0x19, #0x23, #0x22)
@@ -150,17 +129,44 @@ bool MatchesSettingsIPhoneCheckFunc(void* addr) {
          (p[5] & 0xFF00001F) == 0x34000000;
 }
 
+// Runtime input/controller mobile check (off=0x8db6680):
+//   CMP W0, #0xB; B.EQ +0xC; CMP W0, #0x8; B.NE +0x34; ...; LDR X0, [X19, X8]; LDRB W8, [X0, #0xCF]
+bool MatchesRuntimeInputMobileCheckFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x71002C1F && p[1] == 0x54000060 && p[2] == 0x7100201F &&
+         p[3] == 0x540001A1 && p[6] == 0xF8686A60 && p[7] == 0x39433C08;
+}
+
+// Paimon menu / settings layout PC check (off=0x1a147d4):
+//   CMP W0, #7; B.EQ +0xC; CMP W0, #2; B.NE +0x2C; LDR X8, [X19]; ...; LDR X8, [X8, X9]; CBZ X8, ...
+bool MatchesPaimonMenuPCCheckFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x71001C1F && p[1] == 0x54000060 && p[2] == 0x7100081F &&
+         p[3] == 0x54000161 && p[4] == 0xF9400268 && p[6] == 0xF8696908 &&
+         p[7] == 0xB4000248;
+}
+
 bool IsRuntimePCPlatformCaller(void* addr) {
   static void* layout_mobile_mask_caller = nullptr;
+  static void* layout_pc_check_caller = nullptr;
   static void* input_is_mobile_caller = nullptr;
+  static void* input_cache_platform_caller = nullptr;
+  static void* input_autoswitch_gate_caller = nullptr;
   static void* settings_platform_caller = nullptr;
   static void* settings_iphone_caller = nullptr;
+  static void* runtime_input_mobile_caller = nullptr;
+  static void* paimon_menu_pc_caller = nullptr;
 
   if (addr != nullptr &&
       (addr == layout_mobile_mask_caller ||
+       addr == layout_pc_check_caller ||
        addr == input_is_mobile_caller ||
+       addr == input_cache_platform_caller ||
+       addr == input_autoswitch_gate_caller ||
        addr == settings_platform_caller ||
-       addr == settings_iphone_caller)) {
+       addr == settings_iphone_caller ||
+       addr == runtime_input_mobile_caller ||
+       addr == paimon_menu_pc_caller)) {
     return true;
   }
 
@@ -169,9 +175,24 @@ bool IsRuntimePCPlatformCaller(void* addr) {
     LogInfo("genshin: matched LayoutManager runtime mobile check");
     return true;
   }
+  if (layout_pc_check_caller == nullptr && MatchesLayoutManagerPCCheckFunc(addr)) {
+    layout_pc_check_caller = addr;
+    LogInfo("genshin: matched LayoutManager PC check");
+    return true;
+  }
   if (input_is_mobile_caller == nullptr && MatchesInputManagerIsMobileFunc(addr)) {
     input_is_mobile_caller = addr;
     LogInfo("genshin: matched InputManager runtime mobile check");
+    return true;
+  }
+  if (input_cache_platform_caller == nullptr && MatchesInputManagerCachePlatformFunc(addr)) {
+    input_cache_platform_caller = addr;
+    LogInfo("genshin: matched InputManager cached platform store");
+    return true;
+  }
+  if (input_autoswitch_gate_caller == nullptr && MatchesInputManagerAutoSwitchGateFunc(addr)) {
+    input_autoswitch_gate_caller = addr;
+    LogInfo("genshin: matched InputManager auto-switch gate");
     return true;
   }
   if (settings_platform_caller == nullptr && MatchesSettingsPlatformSwitchFunc(addr)) {
@@ -182,6 +203,16 @@ bool IsRuntimePCPlatformCaller(void* addr) {
   if (settings_iphone_caller == nullptr && MatchesSettingsIPhoneCheckFunc(addr)) {
     settings_iphone_caller = addr;
     LogInfo("genshin: matched Settings iPhone check");
+    return true;
+  }
+  if (runtime_input_mobile_caller == nullptr && MatchesRuntimeInputMobileCheckFunc(addr)) {
+    runtime_input_mobile_caller = addr;
+    LogInfo("genshin: matched runtime input mobile check");
+    return true;
+  }
+  if (paimon_menu_pc_caller == nullptr && MatchesPaimonMenuPCCheckFunc(addr)) {
+    paimon_menu_pc_caller = addr;
+    LogInfo("genshin: matched Paimon menu PC check");
     return true;
   }
 
@@ -235,11 +266,7 @@ void GenshinGame::SetupLayoutVersion() {
 
 int GenshinGame::Miscs_GetApplicationPlatform() {
   void* addr = __builtin_return_address(0);
-  const bool matched = instance_ != nullptr && instance_->IsLayoutManagerInitFunc(addr);
-  if (!matched && instance_ != nullptr && instance_->il2cpp_ != nullptr) {
-    ProbeUnmatchedCaller("Miscs", addr, instance_->il2cpp_->GetBaseAddress());
-  }
-  if (matched) {
+  if (instance_ != nullptr && instance_->IsLayoutManagerInitFunc(addr)) {
     return static_cast<int>(RuntimePlatform::WindowsPlayer);
   } else {
     return static_cast<int>(RuntimePlatform::IPhonePlayer);
@@ -261,7 +288,7 @@ void GenshinGame::SetupInputDeviceType() {
   }
 
   // Step 1: Use two instructions to make Application.get_isMobilePlatform()
-  // always return false.
+  // always return false so control switching stays in PC UI mode.
   uint8_t return_false[] = {0x00, 0x00, 0x80, 0xD2, 0xC0, 0x03, 0x5F, 0xD6};
   MemoryUtils::WriteMemory(is_mobile_platform, return_false, sizeof(return_false));
 
@@ -276,13 +303,8 @@ void GenshinGame::SetupInputDeviceType() {
 
 int GenshinGame::Application_GetPlatform() {
   void* addr = __builtin_return_address(0);
-  const bool matched =
-      (instance_ != nullptr && instance_->IsInputManagerInitFunc(addr)) ||
-      IsRuntimePCPlatformCaller(addr);
-  if (!matched && instance_ != nullptr && instance_->il2cpp_ != nullptr) {
-    ProbeUnmatchedCaller("App", addr, instance_->il2cpp_->GetBaseAddress());
-  }
-  if (matched) {
+  if ((instance_ != nullptr && instance_->IsInputManagerInitFunc(addr)) ||
+      IsRuntimePCPlatformCaller(addr)) {
     return static_cast<int>(RuntimePlatform::WindowsPlayer);
   } else {
     return static_cast<int>(RuntimePlatform::IPhonePlayer);
