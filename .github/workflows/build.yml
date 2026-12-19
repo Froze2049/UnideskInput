@@ -1,0 +1,28 @@
+name: Build UnideskInput
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & iOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build UnideskInput.dylib
+        run: bash ./build.sh
+
+      - name: Upload UnideskInput.dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: UnideskInput-dylib
+          path: dist/UnideskInput.dylib
+          if-no-files-found: error
