@@ -101,75 +101,17 @@ bool MatchesSettingsIPhoneCheckFunc(void* addr) {
          (p[5] & 0xFF00001F) == 0x34000000;
 }
 
-// Control device dropdown / switch-back platform check #1 (off=0xf233390):
-//   CMP W0, #0xB; B.LE ...; CMP W0, #0x23; B.EQ ...; AND/UBFX; CMP W8, #0x17
-bool MatchesControlDeviceSwitchCheck1(void* addr) {
-  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
-  return p[0] == 0x71002C1F && p[2] == 0x71008C1F &&
-         p[4] == 0x12007808 && p[5] == 0x121C7908 && p[6] == 0x71005D1F;
-}
-
-// Control device dropdown / switch-back platform check #2 (off=0xf2333bc):
-//   CMP W0, #0xB; B.GT ...; CMP W0, #0x8; B.EQ ...; CMP W0, #0xB; B.NE ...
-bool MatchesControlDeviceSwitchCheck2(void* addr) {
-  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
-  return p[0] == 0x71002C1F && p[2] == 0x7100201F &&
-         p[4] == 0x71002C1F && p[7] == 0x7100051F;
-}
-
-// Control device dropdown / switch-back bitmask check #3 (off=0xf17d8fc):
-//   CMP W0, #0x23; MOV X8, #0xC4800000; MOVK X8, #0x9, LSL #32; LSR X8, X8, X0; CSEL ...
-bool MatchesControlDeviceSwitchCheck3(void* addr) {
-  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
-  return p[0] == 0x71008C1F && p[1] == 0xD2B89008 && p[2] == 0xF2C00128 &&
-         p[3] == 0x9AC02508 && p[4] == 0x1A8883E8;
-}
-
-// Windows platform check triggered on settings open & controller switch (off=0x1a147d4):
-//   CMP W0, #0x7; B.EQ ...; CMP W0, #0x2; B.NE ...; LDR X8, [X19]; ...; CMP W8, #0x1
-bool MatchesWindowsPlatformCheckFunc(void* addr) {
-  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
-  return p[0] == 0x71001C1F &&
-         (p[1] & 0xFF00001F) == 0x54000000 &&
-         p[2] == 0x7100081F &&
-         (p[3] & 0xFF00001F) == 0x54000001 &&
-         p[4] == 0xF9400268 &&
-         p[9] == 0x7100051F;
-}
-
-// Control switch iPhone early-return check (off=0x833d080):
-//   CMP W0, #0x8; B.NE ...; MOV W0, #0; LDP X29, X30, [SP, #0x10]; LDP X20, X19, [SP], #0x20; RET
-bool MatchesSwitchIPhoneEarlyReturnFunc(void* addr) {
-  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
-  return p[0] == 0x7100201F &&
-         (p[1] & 0xFF00001F) == 0x54000001 &&
-         p[2] == 0x52800000 &&
-         p[3] == 0xA9417BFD &&
-         p[4] == 0xA8C24FF4 &&
-         p[5] == 0xD65F03C0;
-}
-
 bool IsRuntimePCPlatformCaller(void* addr) {
   static void* layout_mobile_mask_caller = nullptr;
   static void* input_is_mobile_caller = nullptr;
   static void* settings_platform_caller = nullptr;
   static void* settings_iphone_caller = nullptr;
-  static void* control_switch_1_caller = nullptr;
-  static void* control_switch_2_caller = nullptr;
-  static void* control_switch_3_caller = nullptr;
-  static void* windows_platform_check_caller = nullptr;
-  static void* switch_iphone_early_return_caller = nullptr;
 
   if (addr != nullptr &&
       (addr == layout_mobile_mask_caller ||
        addr == input_is_mobile_caller ||
        addr == settings_platform_caller ||
-       addr == settings_iphone_caller ||
-       addr == control_switch_1_caller ||
-       addr == control_switch_2_caller ||
-       addr == control_switch_3_caller ||
-       addr == windows_platform_check_caller ||
-       addr == switch_iphone_early_return_caller)) {
+       addr == settings_iphone_caller)) {
     return true;
   }
 
@@ -191,31 +133,6 @@ bool IsRuntimePCPlatformCaller(void* addr) {
   if (settings_iphone_caller == nullptr && MatchesSettingsIPhoneCheckFunc(addr)) {
     settings_iphone_caller = addr;
     LogInfo("genshin: matched Settings iPhone check");
-    return true;
-  }
-  if (control_switch_1_caller == nullptr && MatchesControlDeviceSwitchCheck1(addr)) {
-    control_switch_1_caller = addr;
-    LogInfo("genshin: matched control device switch check #1");
-    return true;
-  }
-  if (control_switch_2_caller == nullptr && MatchesControlDeviceSwitchCheck2(addr)) {
-    control_switch_2_caller = addr;
-    LogInfo("genshin: matched control device switch check #2");
-    return true;
-  }
-  if (control_switch_3_caller == nullptr && MatchesControlDeviceSwitchCheck3(addr)) {
-    control_switch_3_caller = addr;
-    LogInfo("genshin: matched control device switch check #3");
-    return true;
-  }
-  if (windows_platform_check_caller == nullptr && MatchesWindowsPlatformCheckFunc(addr)) {
-    windows_platform_check_caller = addr;
-    LogInfo("genshin: matched runtime Windows platform check");
-    return true;
-  }
-  if (switch_iphone_early_return_caller == nullptr && MatchesSwitchIPhoneEarlyReturnFunc(addr)) {
-    switch_iphone_early_return_caller = addr;
-    LogInfo("genshin: matched control switch iPhone early-return check");
     return true;
   }
 
