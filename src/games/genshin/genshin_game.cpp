@@ -1,11 +1,7 @@
 #include "games/genshin/genshin_game.h"
 
-#include <chrono>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
-#include <mutex>
-#include <unordered_map>
 
 #include "games/genshin/genshin_legacy_input_handler.h"
 #include "il2cpp/il2cpp_runtime.h"
@@ -22,52 +18,6 @@ using il2cpp::core::UnityEngine::RuntimePlatform;
 namespace unideskinput {
 
 namespace {
-
-struct ProbeEntry {
-  int64_t last_log_ms = 0;
-  int log_count = 0;
-};
-
-void ProbePlatformCaller(const char* api_name, void* addr, intptr_t base_addr, bool matched) {
-  if (addr == nullptr) {
-    return;
-  }
-
-  const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
-  const uintptr_t key = reinterpret_cast<uintptr_t>(addr) ^
-                        (api_name[0] == 'M' ? 0x1ULL : 0x2ULL);
-
-  int log_count = 0;
-  {
-    static std::mutex mu;
-    static std::unordered_map<uintptr_t, ProbeEntry> seen;
-    std::lock_guard<std::mutex> lock(mu);
-    auto& entry = seen[key];
-    if (entry.log_count == 0) {
-      entry.log_count = 1;
-      entry.last_log_ms = now_ms;
-      log_count = 1;
-    } else if (entry.log_count < 6 && (now_ms - entry.last_log_ms) >= 5000) {
-      entry.log_count++;
-      entry.last_log_ms = now_ms;
-      log_count = entry.log_count;
-    } else {
-      entry.last_log_ms = now_ms;
-      return;
-    }
-  }
-
-  const intptr_t offset = reinterpret_cast<intptr_t>(addr) - base_addr;
-  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
-  char buf[256];
-  std::snprintf(
-      buf, sizeof(buf),
-      "genshin-probe[%s] #%d off=0x%tx match=%d inst=%08x %08x %08x %08x %08x %08x %08x %08x %08x %08x",
-      api_name, log_count, offset, matched ? 1 : 0,
-      p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]);
-  LogInfo(buf);
-}
 
 bool MatchesLayoutManagerInitFunc(void* addr) {
   uint32_t* p = reinterpret_cast<uint32_t*>(addr);
@@ -99,7 +49,7 @@ bool MatchesInputManagerInitFunc(void* addr) {
   int matches = 0;
   for (int i = 0; i < 10; i++, p++) {
     uint32_t inst = *p;
-    //  CMP W0, #0xB
+    // CMP W0, #0xB
     if (inst == 0x71002C1F) {
       matches++;
     }
@@ -116,6 +66,82 @@ bool MatchesInputManagerInitFunc(void* addr) {
     }
   }
   return matches == 4;
+}
+
+// LayoutManager runtime mobile platform bitmask check (bits 8, 11, 35):
+//   MOV W8, W0; MOV W9, #1; LSL X8, X9, X8; MOV X9, #0x900; MOVK X9, #0x8, LSL #32
+bool MatchesLayoutManagerMobileMaskFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x2A0003E8 && p[1] == 0x52800029 && p[2] == 0x9AC82128 &&
+         p[3] == 0xD2812009 && p[4] == 0xF2C00109;
+}
+
+// InputManager runtime mobile platform check during controller switch (bits 8, 11):
+//   CMP W0, #0xB; MOV W8, #0x900; LSR W8, W8, W0; CSEL W8, WZR, W8, HI; AND W0, W8, #1
+bool MatchesInputManagerIsMobileFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x71002C1F && p[1] == 0x52812008 && p[2] == 0x1AC02508 &&
+         p[3] == 0x1A8883E8 && p[4] == 0x12000100;
+}
+
+// Settings UI platform switch (CMP #0xB, #0x19, #0x23, #0x22)
+bool MatchesSettingsPlatformSwitchFunc(void* addr) {
+  return MatchesLayoutManagerInitFunc(addr);
+}
+
+// Settings UI iPhone-only control option branch:
+//   CMP W0, #0x8; B.NE ...; BL ...; MOV X19, X0; BL ...; CBZ W0, ...
+bool MatchesSettingsIPhoneCheckFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x7100201F &&
+         (p[1] & 0xFF00001F) == 0x54000001 &&
+         (p[2] & 0xFC000000) == 0x94000000 &&
+         p[3] == 0xAA0003F3 &&
+         (p[4] & 0xFC000000) == 0x94000000 &&
+         (p[5] & 0xFF00001F) == 0x34000000;
+}
+
+bool IsRuntimePCPlatformCaller(void* addr) {
+  static void* layout_mobile_mask_caller = nullptr;
+  static void* input_is_mobile_caller = nullptr;
+  static void* settings_platform_caller = nullptr;
+  static void* settings_iphone_caller = nullptr;
+
+  if (addr == layout_mobile_mask_caller && layout_mobile_mask_caller != nullptr) {
+    return true;
+  }
+  if (addr == input_is_mobile_caller && input_is_mobile_caller != nullptr) {
+    return true;
+  }
+  if (addr == settings_platform_caller && settings_platform_caller != nullptr) {
+    return true;
+  }
+  if (addr == settings_iphone_caller && settings_iphone_caller != nullptr) {
+    return true;
+  }
+
+  if (layout_mobile_mask_caller == nullptr && MatchesLayoutManagerMobileMaskFunc(addr)) {
+    layout_mobile_mask_caller = addr;
+    LogInfo("genshin: matched LayoutManager runtime mobile check");
+    return true;
+  }
+  if (input_is_mobile_caller == nullptr && MatchesInputManagerIsMobileFunc(addr)) {
+    input_is_mobile_caller = addr;
+    LogInfo("genshin: matched InputManager runtime mobile check");
+    return true;
+  }
+  if (settings_platform_caller == nullptr && MatchesSettingsPlatformSwitchFunc(addr)) {
+    settings_platform_caller = addr;
+    LogInfo("genshin: matched Settings platform switch");
+    return true;
+  }
+  if (settings_iphone_caller == nullptr && MatchesSettingsIPhoneCheckFunc(addr)) {
+    settings_iphone_caller = addr;
+    LogInfo("genshin: matched Settings iPhone check");
+    return true;
+  }
+
+  return false;
 }
 
 }  // namespace
@@ -165,11 +191,7 @@ void GenshinGame::SetupLayoutVersion() {
 
 int GenshinGame::Miscs_GetApplicationPlatform() {
   void* addr = __builtin_return_address(0);
-  const bool matched = instance_ != nullptr && instance_->IsLayoutManagerInitFunc(addr);
-  if (instance_ != nullptr && instance_->il2cpp_ != nullptr) {
-    ProbePlatformCaller("Miscs.GetApplicationPlatform", addr, instance_->il2cpp_->GetBaseAddress(), matched);
-  }
-  if (matched) {
+  if (instance_ != nullptr && instance_->IsLayoutManagerInitFunc(addr)) {
     return static_cast<int>(RuntimePlatform::WindowsPlayer);
   } else {
     return static_cast<int>(RuntimePlatform::IPhonePlayer);
@@ -206,11 +228,8 @@ void GenshinGame::SetupInputDeviceType() {
 
 int GenshinGame::Application_GetPlatform() {
   void* addr = __builtin_return_address(0);
-  const bool matched = instance_ != nullptr && instance_->IsInputManagerInitFunc(addr);
-  if (instance_ != nullptr && instance_->il2cpp_ != nullptr) {
-    ProbePlatformCaller("Application.get_platform", addr, instance_->il2cpp_->GetBaseAddress(), matched);
-  }
-  if (matched) {
+  if ((instance_ != nullptr && instance_->IsInputManagerInitFunc(addr)) ||
+      IsRuntimePCPlatformCaller(addr)) {
     return static_cast<int>(RuntimePlatform::WindowsPlayer);
   } else {
     return static_cast<int>(RuntimePlatform::IPhonePlayer);
