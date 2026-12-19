@@ -84,6 +84,13 @@ bool MatchesInputManagerIsMobileFunc(void* addr) {
          p[3] == 0x1A8883E8 && p[4] == 0x12000100;
 }
 
+// InputManager cached platform field store during init:
+//   STR W0, [X19, #0x138]; STRB WZR, [X19, #0x17A]; ...; MOV X0, X19
+bool MatchesInputManagerCachePlatformFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0xB9013A60 && p[1] == 0x3905EA7F && p[7] == 0xAA1303E0;
+}
+
 // Settings UI platform switch (CMP #0xB, #0x19, #0x23, #0x22)
 bool MatchesSettingsPlatformSwitchFunc(void* addr) {
   return MatchesLayoutManagerInitFunc(addr);
@@ -101,22 +108,49 @@ bool MatchesSettingsIPhoneCheckFunc(void* addr) {
          (p[5] & 0xFF00001F) == 0x34000000;
 }
 
+// Control device dropdown / switch-back platform check #1 (off=0xf233390):
+//   CMP W0, #0xB; B.LE ...; CMP W0, #0x23; B.EQ ...; AND/UBFX; CMP W8, #0x17
+bool MatchesControlDeviceSwitchCheck1(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x71002C1F && p[2] == 0x71008C1F &&
+         p[4] == 0x12007808 && p[5] == 0x121C7908 && p[6] == 0x71005D1F;
+}
+
+// Control device dropdown / switch-back platform check #2 (off=0xf2333bc):
+//   CMP W0, #0xB; B.GT ...; CMP W0, #0x8; B.EQ ...; CMP W0, #0xB; B.NE ...
+bool MatchesControlDeviceSwitchCheck2(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x71002C1F && p[2] == 0x7100201F &&
+         p[4] == 0x71002C1F && p[7] == 0x7100051F;
+}
+
+// Control device dropdown / switch-back bitmask check #3 (off=0xf17d8fc):
+//   CMP W0, #0x23; MOV X8, #0xC4800000; MOVK X8, #0x9, LSL #32; LSR X8, X8, X0; CSEL ...
+bool MatchesControlDeviceSwitchCheck3(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x71008C1F && p[1] == 0xD2B89008 && p[2] == 0xF2C00128 &&
+         p[3] == 0x9AC02508 && p[4] == 0x1A8883E8;
+}
+
 bool IsRuntimePCPlatformCaller(void* addr) {
   static void* layout_mobile_mask_caller = nullptr;
   static void* input_is_mobile_caller = nullptr;
+  static void* input_cache_platform_caller = nullptr;
   static void* settings_platform_caller = nullptr;
   static void* settings_iphone_caller = nullptr;
+  static void* control_switch_1_caller = nullptr;
+  static void* control_switch_2_caller = nullptr;
+  static void* control_switch_3_caller = nullptr;
 
-  if (addr == layout_mobile_mask_caller && layout_mobile_mask_caller != nullptr) {
-    return true;
-  }
-  if (addr == input_is_mobile_caller && input_is_mobile_caller != nullptr) {
-    return true;
-  }
-  if (addr == settings_platform_caller && settings_platform_caller != nullptr) {
-    return true;
-  }
-  if (addr == settings_iphone_caller && settings_iphone_caller != nullptr) {
+  if (addr != nullptr &&
+      (addr == layout_mobile_mask_caller ||
+       addr == input_is_mobile_caller ||
+       addr == input_cache_platform_caller ||
+       addr == settings_platform_caller ||
+       addr == settings_iphone_caller ||
+       addr == control_switch_1_caller ||
+       addr == control_switch_2_caller ||
+       addr == control_switch_3_caller)) {
     return true;
   }
 
@@ -130,6 +164,11 @@ bool IsRuntimePCPlatformCaller(void* addr) {
     LogInfo("genshin: matched InputManager runtime mobile check");
     return true;
   }
+  if (input_cache_platform_caller == nullptr && MatchesInputManagerCachePlatformFunc(addr)) {
+    input_cache_platform_caller = addr;
+    LogInfo("genshin: matched InputManager cached platform store");
+    return true;
+  }
   if (settings_platform_caller == nullptr && MatchesSettingsPlatformSwitchFunc(addr)) {
     settings_platform_caller = addr;
     LogInfo("genshin: matched Settings platform switch");
@@ -138,6 +177,21 @@ bool IsRuntimePCPlatformCaller(void* addr) {
   if (settings_iphone_caller == nullptr && MatchesSettingsIPhoneCheckFunc(addr)) {
     settings_iphone_caller = addr;
     LogInfo("genshin: matched Settings iPhone check");
+    return true;
+  }
+  if (control_switch_1_caller == nullptr && MatchesControlDeviceSwitchCheck1(addr)) {
+    control_switch_1_caller = addr;
+    LogInfo("genshin: matched control device switch check #1");
+    return true;
+  }
+  if (control_switch_2_caller == nullptr && MatchesControlDeviceSwitchCheck2(addr)) {
+    control_switch_2_caller = addr;
+    LogInfo("genshin: matched control device switch check #2");
+    return true;
+  }
+  if (control_switch_3_caller == nullptr && MatchesControlDeviceSwitchCheck3(addr)) {
+    control_switch_3_caller = addr;
+    LogInfo("genshin: matched control device switch check #3");
     return true;
   }
 
