@@ -1,7 +1,11 @@
 #include "games/genshin/genshin_game.h"
 
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <unordered_map>
 
 #include "games/genshin/genshin_legacy_input_handler.h"
 #include "il2cpp/il2cpp_runtime.h"
@@ -18,6 +22,51 @@ using il2cpp::core::UnityEngine::RuntimePlatform;
 namespace unideskinput {
 
 namespace {
+
+struct ProbeEntry {
+  int64_t last_log_ms = 0;
+  int log_count = 0;
+};
+
+void ProbeUnmatchedCaller(const char* api_name, void* addr, intptr_t base_addr) {
+  if (addr == nullptr) {
+    return;
+  }
+
+  const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+  const uintptr_t key = reinterpret_cast<uintptr_t>(addr) ^
+                        (api_name[0] == 'M' ? 0x1ULL : 0x2ULL);
+
+  int log_count = 0;
+  {
+    static std::mutex mu;
+    static std::unordered_map<uintptr_t, ProbeEntry> seen;
+    std::lock_guard<std::mutex> lock(mu);
+    auto& entry = seen[key];
+    if (entry.log_count == 0) {
+      entry.log_count = 1;
+      entry.last_log_ms = now_ms;
+      log_count = 1;
+    } else if (entry.log_count < 30 && (now_ms - entry.last_log_ms) >= 3000) {
+      entry.log_count++;
+      entry.last_log_ms = now_ms;
+      log_count = entry.log_count;
+    } else {
+      return;
+    }
+  }
+
+  const intptr_t offset = reinterpret_cast<intptr_t>(addr) - base_addr;
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  char buf[256];
+  std::snprintf(
+      buf, sizeof(buf),
+      "genshin-probe[%s] #%d off=0x%tx inst=%08x %08x %08x %08x %08x %08x %08x %08x",
+      api_name, log_count, offset,
+      p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+  LogInfo(buf);
+}
 
 bool MatchesLayoutManagerInitFunc(void* addr) {
   uint32_t* p = reinterpret_cast<uint32_t*>(addr);
@@ -186,7 +235,11 @@ void GenshinGame::SetupLayoutVersion() {
 
 int GenshinGame::Miscs_GetApplicationPlatform() {
   void* addr = __builtin_return_address(0);
-  if (instance_ != nullptr && instance_->IsLayoutManagerInitFunc(addr)) {
+  const bool matched = instance_ != nullptr && instance_->IsLayoutManagerInitFunc(addr);
+  if (!matched && instance_ != nullptr && instance_->il2cpp_ != nullptr) {
+    ProbeUnmatchedCaller("Miscs", addr, instance_->il2cpp_->GetBaseAddress());
+  }
+  if (matched) {
     return static_cast<int>(RuntimePlatform::WindowsPlayer);
   } else {
     return static_cast<int>(RuntimePlatform::IPhonePlayer);
@@ -223,8 +276,13 @@ void GenshinGame::SetupInputDeviceType() {
 
 int GenshinGame::Application_GetPlatform() {
   void* addr = __builtin_return_address(0);
-  if ((instance_ != nullptr && instance_->IsInputManagerInitFunc(addr)) ||
-      IsRuntimePCPlatformCaller(addr)) {
+  const bool matched =
+      (instance_ != nullptr && instance_->IsInputManagerInitFunc(addr)) ||
+      IsRuntimePCPlatformCaller(addr);
+  if (!matched && instance_ != nullptr && instance_->il2cpp_ != nullptr) {
+    ProbeUnmatchedCaller("App", addr, instance_->il2cpp_->GetBaseAddress());
+  }
+  if (matched) {
     return static_cast<int>(RuntimePlatform::WindowsPlayer);
   } else {
     return static_cast<int>(RuntimePlatform::IPhonePlayer);
