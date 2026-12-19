@@ -84,13 +84,6 @@ bool MatchesInputManagerIsMobileFunc(void* addr) {
          p[3] == 0x1A8883E8 && p[4] == 0x12000100;
 }
 
-// InputManager cached platform field store during init:
-//   STR W0, [X19, #0x138]; STRB WZR, [X19, #0x17A]; ...; MOV X0, X19
-bool MatchesInputManagerCachePlatformFunc(void* addr) {
-  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
-  return p[0] == 0xB9013A60 && p[1] == 0x3905EA7F && p[7] == 0xAA1303E0;
-}
-
 // Settings UI platform switch (CMP #0xB, #0x19, #0x23, #0x22)
 bool MatchesSettingsPlatformSwitchFunc(void* addr) {
   return MatchesLayoutManagerInitFunc(addr);
@@ -132,25 +125,51 @@ bool MatchesControlDeviceSwitchCheck3(void* addr) {
          p[3] == 0x9AC02508 && p[4] == 0x1A8883E8;
 }
 
+// Windows platform check triggered on settings open & controller switch (off=0x1a147d4):
+//   CMP W0, #0x7; B.EQ ...; CMP W0, #0x2; B.NE ...; LDR X8, [X19]; ...; CMP W8, #0x1
+bool MatchesWindowsPlatformCheckFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x71001C1F &&
+         (p[1] & 0xFF00001F) == 0x54000000 &&
+         p[2] == 0x7100081F &&
+         (p[3] & 0xFF00001F) == 0x54000001 &&
+         p[4] == 0xF9400268 &&
+         p[9] == 0x7100051F;
+}
+
+// Control switch iPhone early-return check (off=0x833d080):
+//   CMP W0, #0x8; B.NE ...; MOV W0, #0; LDP X29, X30, [SP, #0x10]; LDP X20, X19, [SP], #0x20; RET
+bool MatchesSwitchIPhoneEarlyReturnFunc(void* addr) {
+  const uint32_t* p = reinterpret_cast<const uint32_t*>(addr);
+  return p[0] == 0x7100201F &&
+         (p[1] & 0xFF00001F) == 0x54000001 &&
+         p[2] == 0x52800000 &&
+         p[3] == 0xA9417BFD &&
+         p[4] == 0xA8C24FF4 &&
+         p[5] == 0xD65F03C0;
+}
+
 bool IsRuntimePCPlatformCaller(void* addr) {
   static void* layout_mobile_mask_caller = nullptr;
   static void* input_is_mobile_caller = nullptr;
-  static void* input_cache_platform_caller = nullptr;
   static void* settings_platform_caller = nullptr;
   static void* settings_iphone_caller = nullptr;
   static void* control_switch_1_caller = nullptr;
   static void* control_switch_2_caller = nullptr;
   static void* control_switch_3_caller = nullptr;
+  static void* windows_platform_check_caller = nullptr;
+  static void* switch_iphone_early_return_caller = nullptr;
 
   if (addr != nullptr &&
       (addr == layout_mobile_mask_caller ||
        addr == input_is_mobile_caller ||
-       addr == input_cache_platform_caller ||
        addr == settings_platform_caller ||
        addr == settings_iphone_caller ||
        addr == control_switch_1_caller ||
        addr == control_switch_2_caller ||
-       addr == control_switch_3_caller)) {
+       addr == control_switch_3_caller ||
+       addr == windows_platform_check_caller ||
+       addr == switch_iphone_early_return_caller)) {
     return true;
   }
 
@@ -162,11 +181,6 @@ bool IsRuntimePCPlatformCaller(void* addr) {
   if (input_is_mobile_caller == nullptr && MatchesInputManagerIsMobileFunc(addr)) {
     input_is_mobile_caller = addr;
     LogInfo("genshin: matched InputManager runtime mobile check");
-    return true;
-  }
-  if (input_cache_platform_caller == nullptr && MatchesInputManagerCachePlatformFunc(addr)) {
-    input_cache_platform_caller = addr;
-    LogInfo("genshin: matched InputManager cached platform store");
     return true;
   }
   if (settings_platform_caller == nullptr && MatchesSettingsPlatformSwitchFunc(addr)) {
@@ -192,6 +206,16 @@ bool IsRuntimePCPlatformCaller(void* addr) {
   if (control_switch_3_caller == nullptr && MatchesControlDeviceSwitchCheck3(addr)) {
     control_switch_3_caller = addr;
     LogInfo("genshin: matched control device switch check #3");
+    return true;
+  }
+  if (windows_platform_check_caller == nullptr && MatchesWindowsPlatformCheckFunc(addr)) {
+    windows_platform_check_caller = addr;
+    LogInfo("genshin: matched runtime Windows platform check");
+    return true;
+  }
+  if (switch_iphone_early_return_caller == nullptr && MatchesSwitchIPhoneEarlyReturnFunc(addr)) {
+    switch_iphone_early_return_caller = addr;
+    LogInfo("genshin: matched control switch iPhone early-return check");
     return true;
   }
 
