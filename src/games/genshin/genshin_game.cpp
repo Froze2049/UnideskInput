@@ -291,9 +291,9 @@ void GenshinGame::SetupInputDeviceType() {
   }
 
   // Step 1: Use two instructions to make Application.get_isMobilePlatform()
-  // always return true.
-  uint8_t return_true[] = {0x20, 0x00, 0x80, 0xD2, 0xC0, 0x03, 0x5F, 0xD6};
-  MemoryUtils::WriteMemory(is_mobile_platform, return_true, sizeof(return_true));
+  // always return false.
+  uint8_t return_false[] = {0x00, 0x00, 0x80, 0xD2, 0xC0, 0x03, 0x5F, 0xD6};
+  MemoryUtils::WriteMemory(is_mobile_platform, return_false, sizeof(return_false));
 
   // Step 2: Place the trampoline right after those two instructions.
   void* trampoline = reinterpret_cast<void*>(reinterpret_cast<intptr_t>(is_mobile_platform) + 8);
