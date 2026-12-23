@@ -40,6 +40,12 @@ inline bool IsLdr(uint32_t inst, int rt = kAny, int rn = kAny) {
       (rt == kAny || (inst & 0x1F) == rt);
 }
 
+// MOV (wide immediate), i.e. MOVZ
+inline bool IsMovz(uint32_t inst, int rd = kAny) {
+  return (inst & 0x7F800000) == 0x52800000 &&
+      (rd == kAny || (inst & 0x1F) == rd);
+}
+
 inline bool IsAdrpLdr(uint32_t* p, int rd = kAny) {
   return IsAdrp(*p, rd) && IsLdr(*(p + 1), kAny, rd);
 }
@@ -139,6 +145,12 @@ inline uint32_t GetLdrImmediate(uint32_t inst) {
   uint32_t imm12 = (inst >> 10) & 0xFFF;
   uint32_t size = (inst >> 30) & 0x3;
   return imm12 << size;
+}
+
+inline uint32_t GetMovzImmediate(uint32_t inst) {
+  uint32_t imm16 = (inst >> 5) & 0xFFFF;
+  uint32_t shift = ((inst >> 21) & 0x3) * 16;
+  return imm16 << shift;
 }
 
 inline void* GetAdrlTarget(uint32_t* p) {

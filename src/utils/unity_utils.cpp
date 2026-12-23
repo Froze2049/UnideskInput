@@ -56,11 +56,19 @@ void** UnityUtils::FindHoyoGameInternalCallPointer(void* func) {
   intptr_t base = reinterpret_cast<intptr_t>(GetAdrlTarget(p));
   p += 2;
 
-  if (!IsLdr(*p)) {
+  intptr_t offset = 0;
+  // LDR X0, [X8,#0xC48]
+  if (IsLdr(*p)) {
+    offset = GetLdrImmediate(*p);
+  }
+  // MOV W9, #0x96A8; LDR X0, [X8,X9]
+  else if (IsMovz(*p)) {
+    offset = GetMovzImmediate(*p);
+  }
+  // Invalid instruction layout
+  else {
     return nullptr;
   }
-
-  intptr_t offset = GetLdrImmediate(*p);
 
   return reinterpret_cast<void**>(base + offset);
 }
