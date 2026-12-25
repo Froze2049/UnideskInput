@@ -174,10 +174,13 @@ void InputManager::UpdateSocketRuntimeSnapshot() {
   if (socket_input_source_ == nullptr) {
     return;
   }
-  if ((last_render_width_ <= 0 || last_render_height_ <= 0) && il2cpp_ != nullptr) {
+  if ((last_render_width_ <= 0 || last_render_height_ <= 0 ||
+          (snapshot_tick_counter_ % 60 == 0)) &&
+      il2cpp_ != nullptr) {
     last_render_width_ = il2cpp_->UnityEngine_Screen_GetWidth();
     last_render_height_ = il2cpp_->UnityEngine_Screen_GetHeight();
   }
+  ++snapshot_tick_counter_;
   SocketRuntimeSnapshot snapshot;
   snapshot.bundle_id = bundle_id_;
   snapshot.render_width = last_render_width_;

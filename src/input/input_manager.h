@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -65,6 +66,7 @@ class InputManager : public InputSourceListener {
   std::string bundle_id_;
   int last_render_width_ = 0;
   int last_render_height_ = 0;
+  uint32_t snapshot_tick_counter_ = 0;
   float base_scroll_sensitivity_ = 1.0f;
 };
 
