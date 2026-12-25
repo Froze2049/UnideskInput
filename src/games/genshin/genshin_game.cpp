@@ -113,6 +113,12 @@ void GenshinGame::InitializePCMode() {
   LogInfo("genshin: pc mode setup complete");
 }
 
+PluginSettings GenshinGame::GetDefaultSettings() const {
+  PluginSettings settings = Game::GetDefaultSettings();
+  settings.socket_input_enabled = true;
+  return settings;
+}
+
 void GenshinGame::SetupLayoutVersion() {
   void* func = il2cpp_->GetMethodPointer_Miscs_GetApplicationPlatform();
   if (func != nullptr) {

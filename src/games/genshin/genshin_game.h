@@ -18,6 +18,9 @@ class GenshinGame : public Game {
   void InitializeInput() override;
   void InitializePCMode() override;
 
+ protected:
+  PluginSettings GetDefaultSettings() const override;
+
  private:
   static int Miscs_GetApplicationPlatform();
   static int Application_GetPlatform();

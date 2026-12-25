@@ -16,7 +16,7 @@ struct PluginSettings {
   bool camera_vertical_inverted = false;
   float scroll_sensitivity_mouse_visible = 1.0f;
   float scroll_sensitivity_mouse_hidden = 1.0f;
-  bool socket_input_enabled = true;
+  bool socket_input_enabled = false;
   int socket_port = 27182;
   std::string socket_path;
 };

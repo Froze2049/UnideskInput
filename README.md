@@ -21,12 +21,19 @@ Press `Command` + `,` to open the plugin settings.
 
 ## Local Socket Input Source
 
+This feature is maintained on the dedicated `maaplaygi` branch (CI artifact
+`UnideskInput-maaplaygi-dylib`), isolated from the clean `main` branch.
+
 UnideskInput optionally listens for newline-delimited JSON (NDJSON, protocol v1)
 input commands on loopback TCP (`127.0.0.1:27182` by default) and/or an
-`AF_UNIX` socket. Socket-injected events bypass window focus gating and keep
-held keys cleanly released on disconnect, takeover, or `release_all`. When a
-client is connected on macOS, the plugin also holds a `NSProcessInfo` activity
-assertion to mitigate App Nap throttling.
+`AF_UNIX` socket. `socket_input_enabled` defaults to enabled only for Genshin
+Impact and disabled for other games (such as Arknights: Endfield); it can still
+be overridden via `UNIDESK_SOCKET_ENABLE=1/0` or `UserSettings.plist`.
+
+Socket-injected events bypass window focus gating and keep held keys cleanly
+released on disconnect, takeover, or `release_all`. When a client is connected
+on macOS, the plugin also holds a `NSProcessInfo` activity assertion to mitigate
+App Nap throttling.
 
 Environment variable overrides (higher priority than `UserSettings.plist`):
 

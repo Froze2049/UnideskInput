@@ -375,11 +375,40 @@ void TestLoopbackTcpServer() {
   source.Stop();
 }
 
+void TestSocketConfigDefaultsAndEnv() {
+  const char* prev_raw = std::getenv("UNIDESK_SOCKET_ENABLE");
+  const bool had_prev = (prev_raw != nullptr);
+  const std::string prev_val = had_prev ? prev_raw : "";
+
+  auto restore_env = [&]() {
+    if (had_prev) {
+      setenv("UNIDESK_SOCKET_ENABLE", prev_val.c_str(), 1);
+    } else {
+      unsetenv("UNIDESK_SOCKET_ENABLE");
+    }
+  };
+
+  unsetenv("UNIDESK_SOCKET_ENABLE");
+  EXPECT_FALSE(ResolveSocketInputConfig(false, 27182, "").enabled);
+  EXPECT_TRUE(ResolveSocketInputConfig(true, 27182, "").enabled);
+
+  setenv("UNIDESK_SOCKET_ENABLE", "1", 1);
+  EXPECT_TRUE(ResolveSocketInputConfig(false, 27182, "").enabled);
+  EXPECT_TRUE(ResolveSocketInputConfig(true, 27182, "").enabled);
+
+  setenv("UNIDESK_SOCKET_ENABLE", "0", 1);
+  EXPECT_FALSE(ResolveSocketInputConfig(true, 27182, "").enabled);
+  EXPECT_FALSE(ResolveSocketInputConfig(false, 27182, "").enabled);
+
+  restore_env();
+}
+
 }  // namespace
 
 int main() {
   TestProtocolParsing();
   TestCoordinateConversion();
+  TestSocketConfigDefaultsAndEnv();
   TestLoopbackTcpServer();
   if (g_failures > 0) {
     std::fprintf(stderr, "%d test assertions failed\n", g_failures);

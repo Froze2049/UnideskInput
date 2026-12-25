@@ -2,7 +2,7 @@ name: Build UnideskInput
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, maaplaygi ]
   workflow_dispatch:
     inputs:
       runner:
@@ -32,6 +32,6 @@ jobs:
       - name: Upload UnideskInput.dylib
         uses: actions/upload-artifact@v4
         with:
-          name: UnideskInput-dylib
+          name: ${{ github.ref_name == 'maaplaygi' && 'UnideskInput-maaplaygi-dylib' || 'UnideskInput-dylib' }}
           path: dist/UnideskInput.dylib
           if-no-files-found: error
