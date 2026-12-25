@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "input/input_configuration.h"
 
 namespace unideskinput {
@@ -14,6 +16,9 @@ struct PluginSettings {
   bool camera_vertical_inverted = false;
   float scroll_sensitivity_mouse_visible = 1.0f;
   float scroll_sensitivity_mouse_hidden = 1.0f;
+  bool socket_input_enabled = true;
+  int socket_port = 27182;
+  std::string socket_path;
 };
 
 // Single source of truth for the settings window and the input handlers. Every
@@ -22,6 +27,9 @@ class PluginSettingsStore {
  public:
   static constexpr float kMinSensitivity = 0.0f;
   static constexpr float kMaxSensitivity = 5.0f;
+  static constexpr int kDefaultSocketPort = 27182;
+  static constexpr int kMinSocketPort = 0;
+  static constexpr int kMaxSocketPort = 65535;
 
   static PluginSettingsStore& GetInstance();
 
@@ -43,6 +51,9 @@ class PluginSettingsStore {
   void SetCameraVerticalInverted(bool value);
   void SetScrollSensitivityMouseVisible(float value);
   void SetScrollSensitivityMouseHidden(float value);
+  void SetSocketInputEnabled(bool value);
+  void SetSocketPort(int port);
+  void SetSocketPath(const std::string& path);
 
  private:
   PluginSettingsStore() = default;

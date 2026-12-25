@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <climits>
+#include <mutex>
 
 #import <CoreFoundation/CoreFoundation.h>
 #import <Foundation/Foundation.h>
@@ -221,6 +222,56 @@ void PlatformUtils::StartTick(std::function<void()> func) {
                                               selector:@selector(tick:)];
   [display_link_ addToRunLoop:NSRunLoop.mainRunLoop
                       forMode:NSRunLoopCommonModes];
+}
+
+// NSActivityOptions bit masks, spelled out because the public target builds
+// against the iphoneos SDK, which lacks the macOS App Nap declarations.
+static constexpr uint64_t kNSActivityUserInitiated = 0x00FFFFFFULL;
+static constexpr uint64_t kNSActivityLatencyCritical = 0xFF00000000ULL;
+
+static std::mutex background_activity_mutex_;
+static id background_activity_token_ = nil;
+
+void PlatformUtils::BeginBackgroundActivity(const char* reason) {
+  if (!IsMac()) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(background_activity_mutex_);
+  if (background_activity_token_ != nil) {
+    return;
+  }
+  @autoreleasepool {
+    NSProcessInfo* process_info = NSProcessInfo.processInfo;
+    SEL begin_selector = NSSelectorFromString(@"beginActivityWithOptions:reason:");
+    if (process_info == nil || ![process_info respondsToSelector:begin_selector]) {
+      return;
+    }
+    const uint64_t options = kNSActivityUserInitiated | kNSActivityLatencyCritical;
+    NSString* ns_reason = reason != nullptr
+                              ? [NSString stringWithUTF8String:reason]
+                              : @"UnideskInput socket client active";
+    if (ns_reason == nil) {
+      ns_reason = @"UnideskInput socket client active";
+    }
+    background_activity_token_ = ((id (*)(id, SEL, uint64_t, NSString*))objc_msgSend)(
+        process_info, begin_selector, options, ns_reason);
+  }
+}
+
+void PlatformUtils::EndBackgroundActivity() {
+  std::lock_guard<std::mutex> lock(background_activity_mutex_);
+  if (background_activity_token_ == nil) {
+    return;
+  }
+  @autoreleasepool {
+    NSProcessInfo* process_info = NSProcessInfo.processInfo;
+    SEL end_selector = NSSelectorFromString(@"endActivity:");
+    if (process_info != nil && [process_info respondsToSelector:end_selector]) {
+      ((void (*)(id, SEL, id))objc_msgSend)(
+          process_info, end_selector, background_activity_token_);
+    }
+    background_activity_token_ = nil;
+  }
 }
 
 }  // namespace unideskinput

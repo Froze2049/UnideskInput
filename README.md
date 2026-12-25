@@ -19,6 +19,28 @@ running through PlayCover on macOS.
 
 Press `Command` + `,` to open the plugin settings.
 
+## Local Socket Input Source
+
+UnideskInput optionally listens for newline-delimited JSON (NDJSON, protocol v1)
+input commands on loopback TCP (`127.0.0.1:27182` by default) and/or an
+`AF_UNIX` socket. Socket-injected events bypass window focus gating and keep
+held keys cleanly released on disconnect, takeover, or `release_all`. When a
+client is connected on macOS, the plugin also holds a `NSProcessInfo` activity
+assertion to mitigate App Nap throttling.
+
+Environment variable overrides (higher priority than `UserSettings.plist`):
+
+| Variable | Description |
+|---|---|
+| `UNIDESK_SOCKET_ENABLE` | `0` to disable, `1` to enable the socket input source |
+| `UNIDESK_SOCKET_PORT` | Loopback TCP port (`0`–`65535`; `0` disables TCP) |
+| `UNIDESK_SOCKET_PATH` | Optional `AF_UNIX` socket path (empty disables UNIX socket) |
+
+Supported operations (`"op"`): `ping`, `info`, `key`, `mouse_move_abs`,
+`mouse_button`, `mouse_move_delta`, `mouse_scroll`, and `release_all`.
+Include `"ack": false` on input commands (non-`ping`/`info`) to skip response
+writes.
+
 ## Supported games
 
 | Game | Instructions |

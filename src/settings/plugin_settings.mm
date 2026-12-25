@@ -19,6 +19,9 @@ NSString* const kCameraVerticalSensitivityKey = @"camera_vertical_sensitivity";
 NSString* const kCameraVerticalInvertedKey = @"camera_vertical_inverted";
 NSString* const kScrollSensitivityMouseVisibleKey = @"scroll_sensitivity_mouse_visible";
 NSString* const kScrollSensitivityMouseHiddenKey = @"scroll_sensitivity_mouse_hidden";
+NSString* const kSocketInputEnabledKey = @"socket_input_enabled";
+NSString* const kSocketPortKey = @"socket_port";
+NSString* const kSocketPathKey = @"socket_path";
 
 float ClampSensitivity(float value) {
   if (value < PluginSettingsStore::kMinSensitivity) {
@@ -111,9 +114,25 @@ void PluginSettingsStore::Load(const PluginSettings& defaults) {
   if ([inverted isKindOfClass:[NSNumber class]]) {
     settings_.camera_vertical_inverted = [(NSNumber*)inverted boolValue];
   }
+
+  id socket_enabled = dictionary[kSocketInputEnabledKey];
+  if ([socket_enabled isKindOfClass:[NSNumber class]]) {
+    settings_.socket_input_enabled = [(NSNumber*)socket_enabled boolValue];
+  }
+
+  settings_.socket_port = ClampInt(
+      ReadInteger(dictionary, kSocketPortKey, settings_.socket_port),
+      PluginSettingsStore::kMinSocketPort,
+      PluginSettingsStore::kMaxSocketPort);
+
+  id socket_path = dictionary[kSocketPathKey];
+  if ([socket_path isKindOfClass:[NSString class]]) {
+    settings_.socket_path = [(NSString*)socket_path UTF8String];
+  }
 }
 
 void PluginSettingsStore::Save() {
+  NSString* socket_path = [NSString stringWithUTF8String:settings_.socket_path.c_str()];
   NSDictionary* dictionary = @{
     kKeyboardSourceKey : @(static_cast<int>(settings_.keyboard_source)),
     kMouseSourceKey : @(static_cast<int>(settings_.mouse_source)),
@@ -123,6 +142,9 @@ void PluginSettingsStore::Save() {
     kCameraVerticalInvertedKey : @(settings_.camera_vertical_inverted),
     kScrollSensitivityMouseVisibleKey : @(settings_.scroll_sensitivity_mouse_visible),
     kScrollSensitivityMouseHiddenKey : @(settings_.scroll_sensitivity_mouse_hidden),
+    kSocketInputEnabledKey : @(settings_.socket_input_enabled),
+    kSocketPortKey : @(settings_.socket_port),
+    kSocketPathKey : socket_path != nil ? socket_path : @"",
   };
 
   NSString* path = SettingsPath();
@@ -181,6 +203,21 @@ void PluginSettingsStore::SetScrollSensitivityMouseVisible(float value) {
 
 void PluginSettingsStore::SetScrollSensitivityMouseHidden(float value) {
   settings_.scroll_sensitivity_mouse_hidden = ClampSensitivity(value);
+}
+
+void PluginSettingsStore::SetSocketInputEnabled(bool value) {
+  settings_.socket_input_enabled = value;
+}
+
+void PluginSettingsStore::SetSocketPort(int port) {
+  settings_.socket_port = ClampInt(
+      port,
+      PluginSettingsStore::kMinSocketPort,
+      PluginSettingsStore::kMaxSocketPort);
+}
+
+void PluginSettingsStore::SetSocketPath(const std::string& path) {
+  settings_.socket_path = path;
 }
 
 }  // namespace unideskinput

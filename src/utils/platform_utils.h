@@ -26,6 +26,8 @@ class PlatformUtils {
   static void AddWindowFocusMonitor(std::function<void(bool)> callback);
   static std::vector<int> SearchBytesInFile(const char* path, const std::vector<std::vector<uint8_t>>& patterns);
   static void StartTick(std::function<void()> func);
+  static void BeginBackgroundActivity(const char* reason);
+  static void EndBackgroundActivity();
 };
 
 }  // namespace unideskinput
